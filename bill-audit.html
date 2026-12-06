@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796577478";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796577730";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CGHS Corporate Bill Audit</title>
+<title>Bmohanaudit — CGHS Corporate Bill Audit</title>
 <script>window.__pdfReady=new Promise((ok,no)=>{window.__pdfOk=ok;window.__pdfNo=no;setTimeout(()=>no(new Error('PDF reader did not load — refresh the page')),20000);});</script>
 <script type="module">
 try{const p=await import('./pdfjs/pdf.min.js');p.GlobalWorkerOptions.workerSrc=new URL('./pdfjs/pdf.worker.min.js',location.href).href;window.pdfjsLib=p;window.__pdfOk(p);}catch(e){window.__pdfNo(e);}
@@ -50,7 +50,7 @@ pre.raw{max-height:340px;overflow:auto;background:#f6f8fa;padding:10px;font-size
 </style>
 </head>
 <body>
-<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h1 id="title">CGHS Corporate Bill Audit</h1><p id="subtitle">Upload the hospital bill before and after CGHS conversion → rate check, package rules, consultation visits per day and checklist</p></div>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><div class="brand" style="font-size:12px;font-weight:700;letter-spacing:.08em;opacity:.8">BMOHANAUDIT</div><h1 id="title">CGHS Corporate Bill Audit</h1><p id="subtitle">Upload the hospital bill before and after CGHS conversion → rate check, package rules, consultation visits per day and checklist</p></div>
 <div class="modes"><button class="mode on" data-m="cghs">CGHS / Corporate</button><button class="mode" data-m="ins">Insurance / TPA</button></div></div></header>
 <main>
 <div class="grid3">
@@ -985,7 +985,7 @@ let MODE='cghs';try{MODE=localStorage.getItem('audit_mode')||'cghs'}catch(e){}
 const LABELS={cghs:{title:'CGHS Corporate Bill Audit',sub:'Upload the hospital bill before and after CGHS conversion → rate check, package rules, consultation visits per day, non-payable items, docket and checklist',mou:'CGHS rate list / MOU (PDF)',smou:'Built-in: CGHS rates O.M. 03.10.2025 (w.e.f. 13.10.2025), Tier I/II/III — upload only to replace',before:'Before-conversion bill (PDF)',sbefore:'Hospital IP approximate / final bill at hospital tariff',after:'After-conversion bill (PDF)',safter:'IP detailed corporate bill with CGHS codes'},
  ins:{title:'Insurance / TPA Bill Audit',sub:'Upload the bill sent to the insurer → IRDAI non-payable lists, room-rent & ICU limits, proportionate deduction, co-pay, approval, consultation visits per day, docket and checklist',mou:'Agreed tariff / PPN rate list (PDF)',smou:'Optional — insurer or TPA tariff with item codes and rates',before:'Hospital final bill (PDF)',sbefore:'Optional — the hospital\'s own final bill, to compare with the bill sent to the insurer',after:'Bill to insurer / TPA (PDF)',safter:'Required — the detailed IP bill submitted for the claim'}};
 function setMode(m){MODE=m;try{localStorage.setItem('audit_mode',m)}catch(e){}document.body.classList.toggle('mode-ins',m==='ins');document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
-  const L=LABELS[m];$('title').textContent=L.title;$('subtitle').textContent=L.sub;document.title=L.title;$('t-mou').textContent=L.mou;$('t-before').textContent=L.before;$('t-after').textContent=L.after;
+  const L=LABELS[m];$('title').textContent=L.title;$('subtitle').textContent=L.sub;document.title='Bmohanaudit — '+L.title;$('t-mou').textContent=L.mou;$('t-before').textContent=L.before;$('t-after').textContent=L.after;
   if(!$('d-mou').classList.contains('ok')||m==='ins'&&!S.tariff||m==='cghs'&&!S.mouLoaded){$('s-mou').textContent=m==='ins'?(S.tariff?S.tariffMsg:L.smou):(S.mouLoaded?S.mouMsg:L.smou);$('d-mou').classList.toggle('ok',m==='ins'?!!S.tariff:!!S.mouLoaded);}
   if(!S.before) $('s-before').textContent=L.sbefore; if(!S.after) $('s-after').textContent=L.safter;
   if(S.res) run();}
