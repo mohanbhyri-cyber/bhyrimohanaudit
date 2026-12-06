@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796580332";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796580877";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -233,10 +233,11 @@ function implantCeil(desc,ctx,over){
 // ----- NPPA medicine ceiling prices (loaded by the user from the NPPA list) -----
 function drugStr(t){const m=String(t).toUpperCase().replace(/(\d),(\d)/g,'$1$2').match(/(\d+(?:\.\d+)?)\s*(MG|GM|G|MCG|µG|IU|I\.U\.|LAKH IU|ML|%)(?![A-Z])/);if(!m) return null;let v=+m[1],u=m[2];
   if(u==='G'||u==='GM'){v*=1000;u='MG';}else if(u==='MCG'||u==='µG'){v/=1000;u='MG';}else if(/IU/.test(u)) u='IU';return u+':'+(Math.round(v*1000)/1000);}
+function drugStrSum(t){const T=String(t).toUpperCase().replace(/(\d),(\d)/g,'$1$2');const ms=[...T.matchAll(/(\d+(?:\.\d+)?)\s*(MG|GM|G|MCG)(?![A-Z])/g)];if(ms.length<2) return null;let v=0;for(const m of ms){let x=+m[1];if(m[2]==='G'||m[2]==='GM')x*=1000;else if(m[2]==='MCG')x/=1000;v+=x;}return 'MG:'+(Math.round(v*1000)/1000);}
 function drugForm(t){const T=String(t).toUpperCase();return /\bTAB|TABLET/.test(T)?'TAB':/\bCAP|CAPSULE/.test(T)?'CAP':/\bINJ|INJECTION|INFUSION|\bVIAL|\bAMP|POWDER FOR/.test(T)?'INJ':/SYP|SYRUP|SUSP|ORAL LIQUID|SOLUTION|DROPS/.test(T)?'LIQ':/CREAM|OINT|GEL|LOTION/.test(T)?'TOP':'';}
 function drugKey(name){const w=String(name).toUpperCase().replace(/\(.*?\)/g,' ').split(/[^A-Z]+/).filter(x=>x.length>=4&&!/^(TABLET|TABLETS|CAPSULE|CAPSULES|INJECTION|POWDER|ORAL|LIQUID|SOLUTION|SODIUM|HYDROCHLORIDE|POTASSIUM|ACID|DISPERSIBLE|RELEASE|MODIFIED|EXTENDED|SUSTAINED|PREFILLED|SYRINGE|EACH|PACK|WITH|FOR|AND|SUSPENSION|DROPS|CREAM|OINTMENT|INFUSION|CONTAINING)$/.test(x));return w.slice(0,2);}
 function drugCeilMatch(desc,list){if(!list||!list.length) return null;const D=String(desc).toUpperCase();const f=drugForm(D),st=drugStr(D);if(!f||!st) return null;
-  let best=null;for(const e of list){if(!e.k||!e.k.length||e.f!==f||e.s!==st||/\bML\b|\bGM?\b|\b(10|100) ?(G|GM|ML)\b/i.test(e.u||'')) continue;if(!e.k.every(w=>D.includes(w))) continue;if(!best||e.k.length>best.k.length) best=e;}return best;}
+  let best=null;for(const e of list){if(e.s2===undefined) e.s2=drugStrSum(e.d);if(!e.k||!e.k.length||e.f!==f||(e.s!==st&&e.s2!==st)||/\bML\b|\bGM?\b|\b(10|100) ?(G|GM|ML)\b/i.test(e.u||'')) continue;if(!e.k.every(w=>D.includes(w))) continue;if(!best||e.k.length>best.k.length) best=e;}return best;}
 const PKG_INC_HARD=/ANAESTH|ANESTH|O\.?T\.? CHARGE|OPERATION THEATRE|THEATRE CHARGE|SURGEON|ASSISTANT SURG|CATH ?LAB|PROCEDURE ROOM|RECOVERY ROOM|PRE.?ANAES|\bPAC\b|SCRUB|DRAPE|OT CONSUM|PROCEDURE CHARGE|PROFESSIONAL CHARGE|PHYSICIAN FEE/i;
 const addDays=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
 
