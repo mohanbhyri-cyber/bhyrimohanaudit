@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796580877";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796581892";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -1144,7 +1144,7 @@ async function load(k,file){
       for(const k in r){const bi=RATES_BUILTIN[k];if(bi){r[k].d=bi.d;r[k].c=bi.c;r[k].r=Object.assign({},bi.r,r[k].r);}}
       RATES=Object.assign({},RATES_BUILTIN,r);S.mouLoaded=true;S.mouMsg=`${file.name}: ${n} codes loaded (overrides built-in)`;st.textContent=S.mouMsg;
     }else{
-      const bill=parseBill(lines);S[k]=bill;S[k+'Lines']=lines;
+      const bill=parseBill(lines);S[k]=bill;S[k+'Lines']=lines;if(k==='after'){S.ai=null;S.aiAdded=[];}
       st.textContent=`${file.name}: ${bill.items.length} lines read, total ${inr(bill.head.grandTotal||bill.items.reduce((s,l)=>s+l.amount,0))}`+(nOcr?` · ${nOcr} scanned page(s) read by OCR — check the amounts`:'');
       if(!bill.items.length) st.textContent=`${file.name}: no bill lines recognised — check it is a text PDF, not a scan`;
     }
@@ -1177,6 +1177,7 @@ function run(){
   const res=runAudit(o.mode==='ins'?(S.tariff||{}):RATES,before,after,o);
   if(S.docketPages){const dk=docketAudit(S.docketPages,after,before,res,Object.assign({},o,{hints:S.docketHints||{}}));let id=5000;dk.findings.forEach(f=>{f.id=++id;f.deduct=Math.round((f.deduct||0)*100)/100;res.findings.push(f);});res.dk=dk;
     if(o.mode==='ins'&&!o.insApproved&&dk.approved){o.insApproved=dk.approved;o.apprFromDocket=true;}}
+  (S.aiAdded||[]).forEach((x,i)=>{const L=after.items.find(l=>l.date===x.date&&norm(l.desc)===norm(x.item))||after.items.find(l=>norm(l.desc).includes(norm(x.item).slice(0,12))&&(!x.date||l.date===x.date))||{idx:-9-i,date:x.date||'',desc:x.item,code:'',qty:0,rate:0,amount:0,section:'Note AI',sub:''};res.findings.push({id:7000+i,line:L,sev:'Review',rule:'Note AI: '+(x.type==='Deduct'?'suggested deduction':'query'),msg:x.issue,deduct:Math.max(0,Math.round((+x.amount||0)*100)/100),apply:false,ai:true});});
   const prev=S.res;if(prev){const key=f=>f.line.idx+'|'+f.rule;const m=new Map(prev.findings.map(f=>[key(f),f.apply]));res.findings.forEach(f=>{if(m.has(key(f))) f.apply=m.get(key(f));});}
   S.res=Object.assign(res,{before,after,o,dk:res.dk||null});
   $('results').style.display='block';render();
@@ -1247,6 +1248,71 @@ function pSum(){
   <tr><td><b>Audited admissible = Net claimed − net deduction${T.addAmt?' + short-billed consultations':''}</b></td><td></td><td class="n"><b>${inr(T.audited)}</b></td></tr></table>
   <p class="muted">Parsed line total ${inr(T.lineSum)} vs printed bill total ${inr(T.billTotal)} ${Math.abs(T.lineSum-T.billTotal)<1?'— <b style="color:var(--grn)">matches</b>':'— <b style="color:var(--red)">does not match: some lines may not have been read, see Extracted text</b>'}.</p>`;
 }
+
+// ===================== NOTE AI: rules first, then an AI review of the bill and findings =====================
+let SAMPLE=null;if(window.claude&&claude.use) claude.use('sample').then(x=>{SAMPLE=x;if(S.res&&curTab==='find') render();}).catch(()=>{});
+let AIC={prov:'gemini',key:'',model:''};try{Object.assign(AIC,JSON.parse(localStorage.getItem('noteai')||'{}'));}catch(e){}
+const AI_MODELS={gemini:'gemini-2.5-flash',claude:'claude-sonnet-5-5',openai:'gpt-4o-mini'};
+function aiPrompt(){
+  const R=S.res,T=R.T||totals(R.after,R.findings),o=R.o,h=R.after.head,INS=o.mode==='ins';
+  const L=R.after.items;const lines=L.slice(0,700).map(l=>[l.date,l.section,l.code||'',l.desc,l.qty,l.rate,l.amount].join(' | ')).join('\n');
+  const F=R.findings.filter(f=>!f.ai).map(f=>[f.line.date,f.line.desc,f.rule,f.apply?'APPLIED '+(T.eff[f.id]||0).toFixed(2):'review '+(f.deduct||0)].join(' | ')).join('\n');
+  return `You are a senior hospital in-patient bill auditor in India, auditing a ${INS?'health insurance / TPA':'CGHS / corporate (PSU)'} claim for the hospital's own audit department.
+A rules engine has ALREADY audited this bill. Your job: review the bill lines and the rule findings, and find what the rules MISSED. Look for: services or medicines not justified by the diagnosis / procedure; quantities that are clinically excessive for the length of stay; the same service billed twice under different names; items that should be inside a package or room / ICU charge; investigations repeated without reason; high-value items needing a document; inconsistencies between dates, stay and charges. Do NOT repeat a point already in the rule findings. Be specific and conservative — only flag what an experienced auditor would defend in front of the HOD. ${INS?'Apply IRDAI non-payable rules and policy norms.':'Apply CGHS MOU rules: CGHS rate or actual whichever is less, packages inclusive of consumables, guidewires and catheters.'}
+
+CASE: diagnosis: ${(R.dk&&R.dk.diagnosis)||h.diagnosis||'not given'}; procedure: ${h.procedure||'not given'}; consultant dept: ${h.dept||''}; admission ${h.doa||''} to discharge ${h.dod||''}; ${INS?'insurer: '+(o.insName||'')+', sum insured ₹'+(o.insSI||'')+', room limit ₹'+(o.insRoom||''):'CGHS tier '+o.tier+', ward '+o.ward}.
+AMOUNTS: bill ₹${T.net.toFixed(2)}, audited by rules ₹${T.audited.toFixed(2)}.
+RULE FINDINGS (date | item | rule | applied amount or review):
+${F||'none'}
+BILL LINES (date | section | code | item | qty | rate | amount)${L.length>700?' — first 700 of '+L.length:''}:
+${lines}
+
+Reply with ONLY a JSON object, no other text:
+{"extra":[{"date":"YYYY-MM-DD","item":"exact item text from the bill","issue":"what is wrong and why, one or two sentences","amount":suggested deduction in rupees (0 if it is only a query),"type":"Deduct" or "Query"}],
+ "queries":["specific question to send to the hospital billing / treating doctor"],
+ "note":"audit note for the HOD: 5 to 8 sentences in plain English — overall verdict, main deductions with amounts in ₹, risks and what to do next"}`;
+}
+async function aiCall(prompt){
+  if(SAMPLE&&AIC.prov==='claude-here'){const r=await SAMPLE(prompt,{modelTier:'default'});return r.text;}
+  const key=AIC.key,model=AIC.model||AI_MODELS[AIC.prov];if(!key) throw new Error('enter your AI key first (it is kept only in this browser)');
+  if(AIC.prov==='gemini'){const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}})});
+    const j=await r.json();if(!r.ok) throw new Error((j.error&&j.error.message)||('Gemini error '+r.status));return ((j.candidates||[])[0]||{}).content?.parts?.map(p=>p.text).join('')||'';}
+  if(AIC.prov==='claude'){const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model,max_tokens:4000,messages:[{role:'user',content:prompt}]})});
+    const j=await r.json();if(!r.ok) throw new Error((j.error&&j.error.message)||('Claude error '+r.status));return (j.content||[]).map(c=>c.text||'').join('');}
+  if(AIC.prov==='openai'){const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+key},body:JSON.stringify({model,messages:[{role:'user',content:prompt}],response_format:{type:'json_object'},temperature:0.2})});
+    const j=await r.json();if(!r.ok) throw new Error((j.error&&j.error.message)||('OpenAI error '+r.status));return ((j.choices||[])[0]||{}).message?.content||'';}
+  throw new Error('choose an AI provider');
+}
+function aiParse(t){t=String(t||'').trim().replace(/^```(json)?/i,'').replace(/```$/,'');const a=t.indexOf('{'),b=t.lastIndexOf('}');const j=JSON.parse(t.slice(a,b+1));
+  return {extra:(j.extra||[]).filter(x=>x&&x.item).slice(0,40).map(x=>({date:String(x.date||'').slice(0,10),item:String(x.item).slice(0,200),issue:String(x.issue||'').slice(0,600),amount:Math.max(0,+x.amount||0),type:/deduct/i.test(x.type)?'Deduct':'Query'})),queries:(j.queries||[]).map(String).slice(0,20),note:String(j.note||'')};}
+async function runNoteAI(){S.ai={busy:true};render();
+  try{const txt=await aiCall(aiPrompt());S.ai={res:aiParse(txt),at:new Date().toLocaleString('en-IN'),by:AIC.prov==='claude-here'?'Claude':AIC.prov+' '+(AIC.model||AI_MODELS[AIC.prov])};if(!S.repRem) S.repRem=S.ai.res.note;}
+  catch(e){S.ai={err:(e&&e.message)||String(e)};}render();}
+function aiPanel(){
+  const A=S.ai||{},here=!!SAMPLE;if(here&&!AIC.prov.startsWith('claude-here')&&!AIC.key) AIC.prov='claude-here';
+  const opt=(v,l)=>`<option value="${v}" ${AIC.prov===v?'selected':''}>${l}</option>`;
+  const added=new Set((S.aiAdded||[]).map(x=>x.date+'|'+x.item));
+  return `<div class="note" style="border-left:4px solid #6c3fb5"><b>Note AI</b> — the audit rules have run; Note AI now reads the bill and the findings, adds what the rules missed, drafts hospital queries and writes the audit note for the HOD. Patient name, IP and UMR numbers are not sent. Check every AI point before you use it.
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px">
+  <label>AI<select id="ai-prov">${here?opt('claude-here','Claude (this page, no key)'):''}${opt('gemini','Google Gemini (your key, free tier)')}${opt('claude','Claude API (your key)')}${opt('openai','OpenAI (your key)')}</select></label>
+  ${AIC.prov==='claude-here'?'':`<label>API key<input type="password" id="ai-key" value="${esc(AIC.key)}" placeholder="paste key — kept only in this browser" style="width:230px"></label><label>Model<input id="ai-model" value="${esc(AIC.model||AI_MODELS[AIC.prov]||'')}" style="width:160px"></label>`}
+  <button type="button" id="ai-run" ${A.busy?'disabled':''}>${A.busy?'Note AI is reviewing…':S.ai&&S.ai.res?'Run Note AI again':'Run Note AI'}</button></div>
+  ${AIC.prov==='gemini'&&!AIC.key?'<div class="muted" style="margin-top:4px">Free Gemini key: aistudio.google.com → Get API key. Paste it once.</div>':''}</div>
+  ${A.err?`<div class="note" style="border-left:4px solid var(--red)">Note AI could not run: ${esc(A.err)}</div>`:''}
+  ${A.res?`<div class="card" style="margin:8px 0 14px"><div class="muted">Note AI (${esc(A.by)}) · ${esc(A.at)}</div>
+   <h4 style="margin:8px 0 4px">Audit note for HOD</h4><textarea id="ai-note" style="width:100%;min-height:110px">${esc(S.repRem||A.res.note)}</textarea><div class="muted">Goes into the Audit report remarks and the findings sheet. Edit freely.</div>
+   <h4 style="margin:12px 0 4px">Points the rules missed (${A.res.extra.length})</h4>
+   ${A.res.extra.length?`<table><tr><th>Date</th><th>Item</th><th>Note AI finding</th><th class="n">Suggested</th><th></th></tr>${A.res.extra.map((x,i)=>`<tr><td>${esc(fmtD(x.date)||x.date)}</td><td>${esc(x.item)}</td><td><span class="pill ${x.type==='Deduct'?'p-dis':'p-rev'}">${x.type}</span> ${esc(x.issue)}</td><td class="n">${x.amount?inr(x.amount):'—'}</td><td>${added.has(x.date+'|'+x.item)?'<span class="muted">added</span>':`<button type="button" class="sec" data-aiadd="${i}" style="padding:3px 8px">Add to findings</button>`}</td></tr>`).join('')}</table>`:'<p class="muted">No extra points — the rule findings cover this bill.</p>'}
+   ${A.res.queries.length?`<h4 style="margin:12px 0 4px">Queries to the hospital</h4><ol style="margin:0">${A.res.queries.map(q=>`<li>${esc(q)}</li>`).join('')}</ol>`:''}</div>`:''}`;
+}
+function aiBind(){
+  const pv=$('ai-prov');if(!pv) return;const save=()=>{try{localStorage.setItem('noteai',JSON.stringify(AIC));}catch(e){}};
+  pv.onchange=()=>{AIC.prov=pv.value;AIC.model='';save();render();};
+  const k=$('ai-key');if(k) k.onchange=()=>{AIC.key=k.value.trim();save();};const m=$('ai-model');if(m) m.onchange=()=>{AIC.model=m.value.trim();save();};
+  $('ai-run').onclick=()=>{if(k) AIC.key=k.value.trim();if(m) AIC.model=m.value.trim();save();runNoteAI();};
+  const n=$('ai-note');if(n) n.oninput=()=>{S.repRem=n.value;};
+  document.querySelectorAll('[data-aiadd]').forEach(b=>b.onclick=()=>{const x=S.ai.res.extra[+b.dataset.aiadd];S.aiAdded=S.aiAdded||[];S.aiAdded.push(x);curTab='find';run();});
+}
 function pp_(R,T){return R.findings.filter(f=>f.apply&&f.np&&f.np.k==='NME').reduce((s,f)=>s+(T.eff[f.id]||0),0);}
 function xlsFindSheet(){const R=S.res,T=R.T,h=R.after.head;const F=R.findings.slice().sort((a,b)=>(b.apply-a.apply)||((T.eff[b.id]||0)-(T.eff[a.id]||0)));
   const rows=[['Audit Findings Sheet — '+(R.o.mode==='ins'?'Insurance / TPA':'CGHS / Corporate')],['Patient',h.patient||'','IP No',h.admission||'','Bill No',h.billNo||''],['Bill amount',T.net,'Audited amount',Math.round(T.audited*100)/100,'Patient payable',Math.round(pp_(R,T)*100)/100],[],['#','Section','Date','Code','Item','Billed amount','Finding','Detail','Deducted / added','At risk (review)','Action','Hospital reply','Auditor remarks']];
@@ -1267,15 +1333,16 @@ function findSheetHTML(){
   <tr><td colspan="5"><b>Total deducted</b></td><td class="n"><b>${inr(ap.reduce((s,f)=>s+(T.eff[f.id]||0),0))}</b></td><td colspan="2"></td></tr></table>
   ${R.findings.some(f=>f.add&&f.apply)?`<h3 style="font-size:14px;margin:10px 0 4px">B. Additions (under-billed)</h3><table><tr><th>Date</th><th>Item</th><th>Finding</th><th class="n">Add</th></tr>${R.findings.filter(f=>f.add&&f.apply).map(f=>`<tr><td>${fmtD(f.line.date)}</td><td>${esc(f.line.desc)}</td><td>${esc(f.msg)}</td><td class="n">+ ${inr(f.add)}</td></tr>`).join('')}</table>`:''}
   <h3 style="font-size:14px;margin:10px 0 4px">C. Queries / review points (${rv.length})</h3><table><tr><th>#</th><th>Date</th><th>Item</th><th class="n">Billed</th><th>Point</th><th class="n">At risk</th><th>Action</th><th>Hospital reply</th></tr>${rv.map((f,i)=>row(f,i,f.deduct?inr(f.deduct):'')).join('')||'<tr><td colspan="8">None</td></tr>'}</table>
+  ${S.repRem?`<h3 style="font-size:14px;margin:12px 0 4px">Audit note</h3><p style="white-space:pre-wrap">${esc(S.repRem)}</p>`:''}${S.ai&&S.ai.res&&S.ai.res.queries.length?`<h3 style="font-size:14px;margin:12px 0 4px">Queries to the hospital</h3><ol>${S.ai.res.queries.map(q=>`<li>${esc(q)}</li>`).join('')}</ol>`:''}
   <div style="display:flex;justify-content:space-between;margin-top:46px"><div>Audited by</div><div>Hospital billing</div><div>Checked by</div><div>HOD — Audit</div></div></div>`;
 }
 function printFindSheet(){const d=document.createElement('div');d.className='rep';d.id='fsheet';d.innerHTML=findSheetHTML();document.body.appendChild(d);const done=()=>{d.remove();window.removeEventListener('afterprint',done);};window.addEventListener('afterprint',done);window.print();setTimeout(done,120000);}
 function pFind(){
   const R=S.res;
-  $('p-find').innerHTML=`<div class="bar noprint" style="margin-bottom:8px">${window.top===window?'<button type="button" id="fs-print">Print findings sheet</button>':'<span class="muted">Open the GitHub version to print the findings sheet.</span>'} <button type="button" class="sec" id="fs-xls">Download findings sheet (Excel)</button></div><table><tr><th>Apply</th><th>Type</th><th>Date</th><th>Code</th><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th><th>Finding</th><th class="n">Deduction / addition</th></tr>
+  $('p-find').innerHTML=aiPanel()+`<div class="bar noprint" style="margin-bottom:8px">${window.top===window?'<button type="button" id="fs-print">Print findings sheet</button>':'<span class="muted">Open the GitHub version to print the findings sheet.</span>'} <button type="button" class="sec" id="fs-xls">Download findings sheet (Excel)</button></div><table><tr><th>Apply</th><th>Type</th><th>Date</th><th>Code</th><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th><th>Finding</th><th class="n">Deduction / addition</th></tr>
   ${R.findings.slice().sort((a,b)=>a.line.date.localeCompare(b.line.date)||a.line.idx-b.line.idx).map(f=>`<tr class="${f.apply?'':'dim'}"><td><input type="checkbox" data-id="${f.id}" ${f.apply?'checked':''} ${f.deduct||f.add?'':'disabled'}></td><td>${pill(f.sev)}<div class="muted">${esc(f.rule)}</div></td><td>${fmtD(f.line.date)}</td><td>${esc(f.line.code)}</td><td>${esc(f.line.desc)}</td><td class="n">${f.line.qty}</td><td class="n">${inr(f.line.rate)}</td><td class="n">${inr(f.line.amount)}</td><td>${esc(f.msg)}</td><td class="n">${f.add?'<b style="color:var(--grn)">+ '+inr(f.add)+'</b>':f.deduct?inr(f.deduct):'—'}</td></tr>`).join('')}</table>
   <p class="muted">When one line has several findings, only the largest ticked deduction counts for that line (no double counting).</p>`;
-  const fp=$('fs-print');if(fp) fp.onclick=printFindSheet;$('fs-xls').onclick=xlsFindSheet;
+  aiBind();const fp=$('fs-print');if(fp) fp.onclick=printFindSheet;$('fs-xls').onclick=xlsFindSheet;
   document.querySelectorAll('#p-find input[type=checkbox]').forEach(c=>c.onchange=()=>{R.findings.find(f=>f.id==c.dataset.id).apply=c.checked;render();});
 }
 const vp=(t,max)=>!max?pill('OK'):t>max?`<span class="pill p-dis">Over by ${t-max}</span>`:t<max?`<span class="pill p-rev">Short by ${max-t}</span>`:pill('OK');
