@@ -745,16 +745,27 @@ function docketAudit(pages,after,before,res,opt){
   const tests=A.filter(l=>!l.isReturn&&!l.isPharm&&(/Laborator|INVESTIGATION/i.test(l.section)||/^(LB|RI|CI|NI|PI)\d/.test(l.code||'')));
   const noRep=[];const seenT=new Set();
   for(const l of tests){const k=key(l.desc);if(!k.length) continue;const id=k.join(' ');if(seenT.has(id)) continue;seenT.add(id);if(!k.some(w=>repText.includes(w))) noRep.push(l);}
-  noRep.forEach(l=>out.findings.push({line:l,sev:'Review',rule:'Docket: report not found',msg:`No report found in the docket for ${l.desc} (billed ${l.date}) — insurer / CGHS may deduct it`,deduct:A.filter(x=>x.desc===l.desc&&!x.isReturn).reduce((s,x)=>s+x.amount,0),apply:false}));
-  out.checks.push({what:'Investigation reports for billed tests',status:noRep.length?'Check':'OK',detail:noRep.length?`${noRep.length} test(s) without a report: ${noRep.slice(0,8).map(l=>l.desc).join(', ')}${noRep.length>8?'…':''}`:`${seenT.size} test types checked`});
-  const big=A.filter(l=>l.isPharm&&!l.isReturn&&l.amount>1000&&!IMPLANT_RE.test(l.desc));const noPh=big.filter(l=>{const k=key(l.desc);return k.length&&!k.some(w=>pharmText.includes(w));});
-  if(big.length){out.checks.push({what:'Pharmacy items above ₹1,000 have bills / pouches',status:noPh.length?'Check':'OK',detail:noPh.length?`${noPh.length} without a pharmacy bill: ${noPh.map(l=>l.desc).join(', ')}`:`${big.length} items found`});
-    noPh.forEach(l=>out.findings.push({line:l,sev:'Review',rule:'Docket: pharmacy bill not found',msg:`No pharmacy bill / pouch found in the docket for ${l.desc} (₹${l.amount.toFixed(2)})`,deduct:l.amount,apply:false}));}
-  const noInv=implants.filter(l=>{const k=key(l.desc);return k.length&&!k.some(w=>invText.includes(w));});
-  if(implants.length){out.checks.push({what:'Implant invoices & stickers',status:noInv.length?'Check':'OK',detail:noInv.length?`${noInv.length} without invoice: ${noInv.map(l=>l.desc).join(', ')}`:`${implants.length} implant(s) matched`});
-    noInv.forEach(l=>out.findings.push({line:l,sev:'Review',rule:'Docket: implant invoice not found',msg:`No invoice / sticker found in the docket for ${l.desc}`,deduct:l.amount,apply:false}));}
-  if(procs.length&&!has('otnote')) procs.forEach(l=>out.findings.push({line:l,sev:'Review',rule:'Docket: procedure note not found',msg:`${l.desc} billed but no procedure / OT note found in the docket`,deduct:0,apply:false}));
-  out.missing.forEach(m=>out.findings.push({line:P,sev:'Review',rule:'Docket: missing document',msg:`${m} not found in the docket`,deduct:0,apply:false}));
+  const sumBy=d=>A.filter(x=>x.desc===d&&!x.isReturn).reduce((s,x)=>s+x.amount,0)-A.filter(x=>x.desc===d&&x.isReturn).reduce((s,x)=>s+Math.abs(x.amount),0);
+  noRep.forEach(l=>out.findings.push({line:l,sev:'Review',rule:'Docket: report pending',remark:'Report pending',msg:`Report pending — ${l.desc} (billed ${l.date}): no report in the docket; insurer / CGHS may deduct it`,deduct:Math.max(0,sumBy(l.desc)),apply:false}));
+  out.checks.push({what:'Investigation reports for billed tests',status:noRep.length?'Check':'OK',detail:noRep.length?`Report pending for ${noRep.length} test(s): ${noRep.slice(0,8).map(l=>l.desc).join(', ')}${noRep.length>8?'…':''}`:`${seenT.size} test types checked — all reports found`});
+  // pharmacy / consumable items above ₹1,000 (total per item across the stay) need the pouch / invoice
+  const bigM=new Map();A.filter(l=>l.isPharm&&!IMPLANT_RE.test(l.desc)).forEach(l=>{const k=l.desc;const e=bigM.get(k)||{line:l,amt:0,qty:0};e.amt+=l.isReturn?-Math.abs(l.amount):l.amount;e.qty+=l.isReturn?-Math.abs(l.qty):l.qty;bigM.set(k,e);});
+  const big=[...bigM.values()].filter(e=>e.amt>1000);
+  const noPh=big.filter(e=>{const k=key(e.line.desc);return !k.length||!k.every(w=>pharmText.includes(w));});
+  if(big.length){out.checks.push({what:'Pouch / invoice for pharmacy items above ₹1,000',status:noPh.length?'Check':'OK',detail:noPh.length?`Pouch / invoice pending for ${noPh.length} of ${big.length} item(s): ${noPh.map(e=>e.line.desc).join(', ')}`:`${big.length} item(s) above ₹1,000 — all pouches / invoices found`});
+    noPh.forEach(e=>out.findings.push({line:e.line,sev:'Review',rule:'Docket: pouch / invoice pending',remark:'Pouch / invoice pending',msg:`Pouch / invoice pending — ${e.line.desc}: qty ${+e.qty.toFixed(2)}, ₹${e.amt.toFixed(2)} (above ₹1,000) not found in the pharmacy bills / pouches`,deduct:e.amt,apply:false}));}
+  // implants: each needs its purchase invoice AND its sticker (lot / ref / sterile label)
+  const impPages=(out.types.implant||[]).map(n=>(pages.find(p=>p.n===n)||{}).text||'').map(t=>t.toUpperCase());
+  const invPages=impPages.filter(t=>/TAX INVOICE|INVOICE NO|GSTIN|\bINVOICE\b/.test(t)),stkPages=impPages.filter(t=>/\bLOT\b|\bREF\b|STERILE|\bUDI\b|EXP(IRY)?\b|BATCH|\bSN\b|SERIAL/.test(t));
+  const amtIn=(t,v)=>{if(!v) return false;const a=Math.abs(v);const f=[a.toFixed(2),a.toLocaleString('en-IN',{minimumFractionDigits:2}),a.toLocaleString('en-US',{minimumFractionDigits:2})];return f.some(x=>t.includes(x));};
+  const nameIn=(t,d)=>{const k=key(d);return k.length&&k.some(w=>t.includes(w)||(w.length>=6&&t.includes(w.slice(0,5))));};
+  const impRes=implants.map(l=>{const inv=invPages.some(t=>nameIn(t,l.desc)||amtIn(t,l.rate)||amtIn(t,l.amount));
+    const stk=stkPages.some(t=>nameIn(t,l.desc))||(stkPages.length>=implants.length&&stkPages.length>0);return {l,inv,stk};});
+  const impBad=impRes.filter(r=>!r.inv||!r.stk);
+  if(implants.length){out.checks.push({what:'Implant invoices & stickers',status:impBad.length?'Check':'OK',detail:impBad.length?impBad.map(r=>`${r.l.desc}: ${!r.inv&&!r.stk?'invoice & sticker':!r.inv?'invoice':'sticker'} pending`).join('; '):`${implants.length} implant(s) — invoice and sticker found for each`});
+    impBad.forEach(r=>{const what=!r.inv&&!r.stk?'Invoice & sticker':!r.inv?'Invoice':'Sticker';out.findings.push({line:r.l,sev:'Review',rule:`Docket: implant ${what.toLowerCase()} pending`,remark:`${what} pending`,msg:`${what} pending — ${r.l.desc} (₹${r.l.amount.toFixed(2)}): ${!r.inv?'no purchase invoice with this item or amount':''}${!r.inv&&!r.stk?'; ':''}${!r.stk?'no implant sticker (lot / ref label)':''} in the docket`,deduct:!r.inv?r.l.amount:0,apply:false});});}
+  if(procs.length&&!has('otnote')) procs.forEach(l=>out.findings.push({line:l,sev:'Review',rule:'Docket: OT / procedure note pending',remark:'OT / procedure note pending',msg:`OT / procedure note pending — ${l.desc} billed but no procedure / OT note found in the docket`,deduct:0,apply:false}));
+  out.missing.forEach(m=>out.findings.push({line:P,sev:'Review',rule:'Docket: missing document',remark:`${m} pending`,msg:`${m} not found in the docket`,deduct:0,apply:false}));
   out.checks.filter(c=>c.status==='Mismatch').forEach(c=>out.findings.push({line:P,sev:'Review',rule:'Docket: mismatch',msg:`${c.what}: ${c.detail}`,deduct:0,apply:false}));
   if(out.scanned.length) out.findings.push({line:P,sev:'Review',rule:'Docket: scanned pages',msg:`${out.scanned.length} scanned page(s) have no readable text (pages ${out.scanned.join(', ')}) — check them by eye`,deduct:0,apply:false});
   // duplicate pages (same text)
@@ -802,19 +813,19 @@ const OCR={on:true,mode:'fast',pool:[],failed:'',
     return this.pool;
   },
   async load(){return (await this.workers(1))[0];},
-  canvasFrom(src,w,h){ // crop + scale for the chosen mode
-    const full=this.mode==='full',maxW=full?2000:1400,frac=full?1:0.45;
+  canvasFrom(src,w,h,whole){ // crop + scale for the chosen mode
+    const full=this.mode==='full'||whole,maxW=full?2000:1400,frac=full?1:0.45;
     const sc=Math.min(1,maxW/w);const c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*frac*sc);
     c.getContext('2d').drawImage(src,0,0,w,h*frac,0,0,c.width,c.height);return c;
   },
   lines:t=>(t||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean),
-  async pdfCanvas(pdfPage){
-    const v=pdfPage.getViewport({scale:1});const vp=pdfPage.getViewport({scale:Math.min(2,(this.mode==='full'?2000:1400)/v.width)});
+  async pdfCanvas(pdfPage,whole){
+    const v=pdfPage.getViewport({scale:1});const vp=pdfPage.getViewport({scale:Math.min(2,(this.mode==='full'||whole?2000:1400)/v.width)});
     const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
     await pdfPage.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
-    return this.mode==='full'?c:this.canvasFrom(c,c.width,c.height);
+    return this.mode==='full'||whole?c:this.canvasFrom(c,c.width,c.height);
   },
-  async imgCanvas(file){const b=await createImageBitmap(file);return this.canvasFrom(b,b.width,b.height);},
+  async imgCanvas(file,whole){const b=await createImageBitmap(file);return this.canvasFrom(b,b.width,b.height,whole);},
   async page(pdfPage){const w=await this.load();return this.lines((await w.recognize(await this.pdfCanvas(pdfPage))).data.text);},
   // run jobs [{get:()=>canvas, done:lines=>{}}] on parallel workers
   async run(jobs,onProg){
@@ -843,18 +854,20 @@ const DOCK={ocrMsg:'',
     const lib=await window.__pdfReady;const pages=[],lines=[],src={};let n=0;this.ocrMsg='';
     const short=pl=>pl.join('').replace(/\s/g,'').length<40;
     const jobs=[];const useOCR=OCR.on&&OCR.mode!=='off';
-    const hinted=path=>{const nm=String(path).split('/').pop().toUpperCase().replace(/\.[A-Z0-9]+$/,'').replace(/[_\-.\/\\]+/g,' ');return DOCK.HINTS.some(([k,re])=>re.test(nm));};
+    const hintOf=path=>{const nm=String(path).toUpperCase().replace(/\.[A-Z0-9]+$/,'').replace(/[_\-.\/\\]+/g,' ');const m=DOCK.HINTS.find(([k,re])=>re.test(nm));return m?m[0]:'';};
+    const EVID=/^(pharmacy|lab|radiology|implant|bill|ecg)$/; // item names are needed from these: read the whole page
     for(const f of files){
       const path=f.webkitRelativePath||f.name;
       if(/\.pdf$/i.test(f.name)){
         const pdf=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false}).promise;src[path]=pdf;
         for(let p=1;p<=pdf.numPages;p++){n++;const pg=await pdf.getPage(p);const pl=await DOCK.textLines(pg);
           const page={n,lines:pl,text:pl.join('\n'),ocr:false,file:path,fp:p,kind:'pdf'};pages.push(page);onProg&&onProg(n,path);
-          if(useOCR&&short(pl)) jobs.push({get:()=>OCR.pdfCanvas(pg),done:t=>{page.lines=t;page.text=t.join('\n');page.ocr=true;}});}
+          if(useOCR&&short(pl)){const wh=EVID.test(hintOf(path));jobs.push({get:()=>OCR.pdfCanvas(pg,wh),done:t=>{page.lines=t;page.text=t.join('\n');page.ocr=true;}});}}
       }else{
         n++;src[path]=f;const page={n,lines:[],text:'',ocr:false,file:path,fp:1,kind:'img'};pages.push(page);onProg&&onProg(n,path);
         // in fast mode a photo whose file name already names the document is not OCR'd
-        if(useOCR&&!(OCR.mode==='fast'&&hinted(path))) jobs.push({get:()=>OCR.imgCanvas(f),done:t=>{page.lines=t;page.text=t.join('\n');page.ocr=true;}});
+        const hk=hintOf(path),wh=EVID.test(hk);
+        if(useOCR&&!(OCR.mode==='fast'&&hk&&!wh)) jobs.push({get:()=>OCR.imgCanvas(f,wh),done:t=>{page.lines=t;page.text=t.join('\n');page.ocr=true;}});
       }
     }
     if(jobs.length){try{await OCR.run(jobs,(d,t)=>onProg&&onProg(d,`${d} of ${t} scanned pages`,'ocr'));}catch(e){this.ocrMsg=e.message;}}
