@@ -39,6 +39,12 @@ tr.dim td{color:#9aa4ae}.muted{color:var(--mut);font-size:12px}.bar{display:flex
 pre.raw{max-height:340px;overflow:auto;background:#f6f8fa;padding:10px;font-size:11.5px;border-radius:8px;white-space:pre-wrap}
 #results{display:none}.hdr{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px 18px;font-size:13px;margin-top:4px}
 .hdr div span{color:var(--mut)}
+
+.rep{max-width:820px;margin:0 auto;background:#fff;color:#111;font-size:13px}.rep h2{font-size:18px;margin:0 0 2px}.rep .sub{color:#555;margin-bottom:10px}
+.rep table{margin:6px 0 12px}.rep th{background:#eef2f5}.rep .sig{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:40px}.rep .sig div{border-top:1px solid #333;padding-top:4px;text-align:center}
+.rep textarea{width:100%;min-height:70px;font:inherit;border:1px solid #ccd;border-radius:6px;padding:6px}
+@media print{body *{visibility:hidden}.rep,.rep *{visibility:visible}.rep{position:absolute;left:0;top:0;width:100%}.rep .noprint{display:none}.rep textarea{border:0;resize:none}}
+
 @media print{header,.drop,.settings,.tabs,.bar,button{display:none!important}.pane{display:block!important;border:0;page-break-inside:auto}body{background:#fff}}
 </style>
 </head>
@@ -359,7 +365,7 @@ function runAudit(RATES,before,after,opt){
   }
   // lookup + per-line rules
   for(const l of A){
-    if(Math.abs(l.qty*l.rate-l.amount)>1) add(l,'Review','Arithmetic',`Qty × Rate = ${(l.qty*l.rate).toFixed(2)} but amount is ${l.amount.toFixed(2)}`,0);
+    if(Math.abs(Math.abs(l.qty*l.rate)-Math.abs(l.amount))>1) add(l,'Review','Arithmetic',`Qty × Rate = ${(l.qty*l.rate).toFixed(2)} but amount is ${l.amount.toFixed(2)}`,0);
     if(l.isReturn) continue;
     if(INS){insLine(l);continue;}
     if(l.isConsult){
@@ -485,6 +491,25 @@ function runAudit(RATES,before,after,opt){
       }
     }
   }
+  // ---- general bill checks (all modes) ----
+  {
+    const doa=normDate((after.head&&after.head.doa)||(before&&before.head&&before.head.doa)||'');
+    const dod=normDate((after.head&&after.head.dod)||'');
+    // duplicate lines: same date, item, qty and rate billed more than once (not pharmacy, not returns)
+    const dup={};A.filter(l=>!l.isReturn&&!l.isPharm&&!l.isConsult).forEach(l=>{const k=[l.date,l.code||norm(l.desc),l.qty,l.rate].join('|');(dup[k]=dup[k]||[]).push(l);});
+    Object.values(dup).forEach(a=>{if(a.length>1&&!/PER HOUR|OXYGEN|GRBS|ABG|NEBUL/i.test(a[0].desc)) a.slice(1).forEach(l=>add(l,'Review','Possible duplicate',`${l.desc} billed ${a.length} times on ${l.date} with the same quantity and rate — check it was given ${a.length} times`,l.amount));});
+    // outside the stay
+    A.filter(l=>!l.isReturn&&l.date).forEach(l=>{
+      if(doa&&l.date<doa) add(l,'Review','Outside stay dates',`Billed on ${l.date}, before admission (${doa})`,l.amount);
+      else if(dod&&l.date>dod) add(l,'Review','Outside stay dates',`Billed on ${l.date}, after discharge (${dod})`,l.amount);});
+    // pharmacy: returned more than issued
+    const ph={};A.filter(l=>l.isPharm).forEach(l=>{const k=l.code||norm(l.desc);const g=ph[k]=ph[k]||{iss:0,ret:0,amt:0,ret$:0,first:null};if(l.isReturn||l.amount<0){g.ret+=Math.abs(l.qty);g.ret$+=Math.abs(l.amount);}else{g.iss+=l.qty;g.amt+=l.amount;g.first=g.first||l;}});
+    Object.values(ph).forEach(g=>{if(g.first&&g.ret>g.iss+0.001) add(g.first,'Review','Return exceeds issue',`${g.first.desc}: ${g.ret} returned but only ${g.iss} issued — check the pharmacy return entries`,0);});
+    // high-value single lines that are not procedures / implants / room
+    A.filter(l=>!l.isReturn&&l.amount>=10000&&!l.isProc&&!IMPLANT_RE.test(l.desc)&&!/ICU|ROOM|WARD|PACKAGE/i.test(l.desc)).forEach(l=>add(l,'Review','High-value item',`₹${l.amount.toFixed(2)} on one line — check the indication, order and (for drugs) the batch / invoice`,0));
+    // zero or negative rates on positive lines
+    A.filter(l=>!l.isReturn&&l.qty>0&&l.rate<=0).forEach(l=>add(l,'Review','Zero-rate line',`${l.desc} billed with rate ₹${l.rate}`,0));
+  }
   // per-day duplicates
   const perDay={};
   for(const l of A){ if(l.isReturn||l.isPharm||l.isConsult) continue;
@@ -544,19 +569,23 @@ function runAudit(RATES,before,after,opt){
   return {findings,compare,visits,icuDates:[...icuDates],nonPay,procs,packages};
 }
 function totals(after,findings){
-  const by=new Map();const npCovered=new Set();let npDed=0;
-  for(const f of findings) if(f.apply&&f.group){f.group.forEach(l=>npCovered.add(l));npDed+=f.deduct;}
-  for(const f of findings) if(f.apply&&!f.group&&!npCovered.has(f.line)){const c=by.get(f.line)||0; by.set(f.line,Math.max(c,Math.min(f.deduct,Math.abs(f.line.amount))));}
-  for(const f of findings) if(f.apply&&f.group){const pos=f.group.filter(l=>l.amount>0);const sp=pos.reduce((s,l)=>s+l.amount,0)||1;pos.forEach(l=>{by.set(l,(by.get(l)||0)+f.deduct*l.amount/sp);});}
-  for(const [l,v] of by) if(v>Math.abs(l.amount)) by.set(l,Math.abs(l.amount));
-  let ded=0,procDed=0; for(const [l,v] of by){ded+=v; if(/Procedure|Package|Surgery/i.test(l.section)) procDed+=v;}
+  // each line's deduction counts once: grouped findings share by amount; otherwise the largest ticked finding wins
+  const contrib=new Map(),covered=new Set();
+  const push=(l,f,v)=>{const a=contrib.get(l)||[];a.push({f,v});contrib.set(l,a);};
+  for(const f of findings) if(f.apply&&f.group){f.group.forEach(l=>covered.add(l));const pos=f.group.filter(l=>l.amount>0);const sp=pos.reduce((s,l)=>s+l.amount,0)||1;pos.forEach(l=>push(l,f,f.deduct*l.amount/sp));}
+  const best=new Map();
+  for(const f of findings) if(f.apply&&!f.group&&!covered.has(f.line)&&f.deduct>0){const c=best.get(f.line);const v=Math.min(f.deduct,Math.abs(f.line.amount||0));if(!c||v>c.v) best.set(f.line,{f,v});}
+  for(const [l,b] of best) push(l,b.f,b.v);
+  const by=new Map(),eff={};let ded=0,procDed=0;
+  for(const [l,arr] of contrib){let t=arr.reduce((s,x)=>s+x.v,0);const cap=Math.abs(l.amount||0);const k=t>cap&&t>0?cap/t:1;t=Math.min(t,cap);
+    arr.forEach(x=>{eff[x.f.id]=(eff[x.f.id]||0)+x.v*k;});by.set(l,t);ded+=t;if(/Procedure|Package|Surgery/i.test(l.section)) procDed+=t;}
   const h=after.head; const lineSum=after.items.reduce((s,l)=>s+l.amount,0);
   const billTotal=h.grandTotal||lineSum; const disc=h.discount||0; const net=h.net||(billTotal-disc);
   const procEff=Math.max(0,procDed-disc);
   let addAmt=0; for(const f of findings) if(f.apply&&f.add) addAmt+=f.add;
-  let nme=0,inc=0; for(const f of findings) if(f.apply&&f.np){ if(f.np.k==='NME') nme+=f.deduct; else inc+=f.deduct; }
+  let nme=0,inc=0; for(const f of findings) if(f.apply&&f.np){ if(f.np.k==='NME') nme+=eff[f.id]||0; else inc+=eff[f.id]||0; }
   const audited=net-(ded-procDed)-procEff+addAmt;
-  return {lineSum,billTotal,disc,net,ded,procDed,procEff,audited,perLine:by,nme,inc,addAmt};
+  return {lineSum,billTotal,disc,net,ded,procDed,procEff,audited,perLine:by,nme,inc,addAmt,eff};
 }
 function insTotals(T,opt){
   const adm=T.audited;const sub=+opt.insSub>0?Math.min(adm,+opt.insSub):adm;
@@ -599,12 +628,15 @@ function docketAudit(pages,after,before,res,opt){
   const INS=opt.mode==='ins';const A=after.items;const h=after.head,hb=before?before.head:{};
   const out={pages:[],types:{},missing:[],checks:[],findings:[],scanned:[],approved:0};
   for(const p of pages){
-    const t=p.text||'';if(t.replace(/\s/g,'').length<40){out.scanned.push(p.n);out.pages.push({n:p.n,types:['(scanned — no text)'],first:''});continue;}
+    const t=p.text||'';if(t.replace(/\s/g,'').length<40){out.scanned.push(p.n);const ov0=opt.override&&opt.override[p.n];const d0=ov0&&ov0!=='none'?DOC_TYPES.find(d=>d.k===ov0):null;
+      if(d0)(out.types[d0.k]=out.types[d0.k]||[]).push(p.n);out.pages.push({n:p.n,types:d0?[d0.n]:['(scanned — no text)'],keys:d0?[d0.k]:[],first:'',ov:!!ov0});continue;}
     const billRows=(t.match(/\d+(\.\d+)?\s?\*\s?-?[\d,]+\.\d{2}/g)||[]).length;
     let hits=DOC_TYPES.filter(d=>d.re.test(t)&&(!d.need||d.need.test(t)));
     if(billRows>=3) hits=[DOC_TYPES.find(d=>d.k==='bill')];
+    const ov=opt.override&&opt.override[p.n];
+    if(ov) hits=ov==='none'?[]:[DOC_TYPES.find(d=>d.k===ov)].filter(Boolean);
     hits.forEach(d=>(out.types[d.k]=out.types[d.k]||[]).push(p.n));
-    out.pages.push({n:p.n,types:hits.map(d=>d.n),first:(p.lines||[]).find(x=>x&&x.length>8)||''});
+    out.pages.push({n:p.n,types:hits.map(d=>d.n),keys:hits.map(d=>d.k),first:(p.lines||[]).find(x=>x&&x.length>8)||'',ov:!!ov});
   }
   const all=pages.map(p=>p.text||'').join('\n');const has=k=>(out.types[k]||[]).length>0;
   const procs=A.filter(l=>l.isProc&&!l.isReturn);
@@ -677,6 +709,23 @@ function docketAudit(pages,after,before,res,opt){
   out.missing.forEach(m=>out.findings.push({line:P,sev:'Review',rule:'Docket: missing document',msg:`${m} not found in the docket`,deduct:0,apply:false}));
   out.checks.filter(c=>c.status==='Mismatch').forEach(c=>out.findings.push({line:P,sev:'Review',rule:'Docket: mismatch',msg:`${c.what}: ${c.detail}`,deduct:0,apply:false}));
   if(out.scanned.length) out.findings.push({line:P,sev:'Review',rule:'Docket: scanned pages',msg:`${out.scanned.length} scanned page(s) have no readable text (pages ${out.scanned.join(', ')}) — check them by eye`,deduct:0,apply:false});
+  // duplicate pages (same text)
+  const seen={};pages.forEach(p=>{const t=(p.text||'').replace(/\s+/g,' ').trim();if(t.length<80) return;(seen[t]=seen[t]||[]).push(p.n);});
+  const dups=Object.values(seen).filter(a=>a.length>1);
+  if(dups.length){out.checks.push({what:'Duplicate pages',status:'Check',detail:dups.map(a=>'pages '+a.join(' = ')).join('; ')});
+    out.findings.push({line:P,sev:'Review',rule:'Docket: duplicate pages',msg:`Same page repeated: ${dups.map(a=>a.join(' = ')).join('; ')} — remove duplicates before submission`,deduct:0,apply:false});}
+  // signatures on summary & bill
+  const sigRe=/SIGNATURE|SIGNED|SIGN\b|AUTHORI[SZ]ED SIGNATORY|CONSULTANT SIGN|DOCTOR'?S? SIGN/i;
+  for(const [k,label] of [['summary','Discharge summary'],['death','Death summary'],['bill','Hospital bill']]){const pg=out.types[k]||[];if(!pg.length) continue;
+    const ok=pg.some(n=>sigRe.test((pages.find(x=>x.n===n)||{}).text||''));
+    out.checks.push({what:`${label}: signature block`,status:ok?'OK':'Check',detail:ok?'signature line present (check the actual signature by eye)':'no signature line found in the text — check it is signed'});}
+  // diagnosis on summary
+  if(sumText){const dg=sumText.match(/(?:FINAL |PROVISIONAL )?DIAGNOSIS\s*:?\s*([^\n]{3,120})/i);
+    out.checks.push({what:'Diagnosis on discharge summary',status:dg?'OK':'Check',detail:dg?dg[1].trim():'no "Diagnosis" line found'});out.diagnosis=dg?dg[1].trim():'';}
+  // age on summary vs bill
+  const billAge=((h.age||hb.age||'').match(/(\d+)\s*Y/i)||[])[1];const sAge=(sumText.match(/AGE\s*[:\/]?\s*(\d{1,3})/i)||[])[1];
+  if(sumText&&billAge) out.checks.push({what:'Age: bill vs summary',status:!sAge?'Check':Math.abs(sAge-billAge)<=1?'OK':'Mismatch',detail:`bill ${billAge} · summary ${sAge||'not found'}`});
+  out.checks.filter(c=>c.status==='Mismatch'&&/Age/.test(c.what)).forEach(c=>out.findings.push({line:P,sev:'Review',rule:'Docket: mismatch',msg:`${c.what}: ${c.detail}`,deduct:0,apply:false}));
   out.expired=expired;
   return out;
 }
@@ -691,6 +740,23 @@ const inr=v=>'₹'+(Math.round(v*100)/100).toLocaleString('en-IN',{minimumFracti
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtD=d=>{if(!d) return '';const [y,m,dd]=d.split('-');return `${dd}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m-1]}-${y}`};
 
+// ===== OCR for scanned pages (tesseract.js, loaded only when needed) =====
+const OCR={on:true,worker:null,failed:'',
+  async load(){
+    if(this.worker) return this.worker; if(this.failed) throw new Error(this.failed);
+    if(!window.Tesseract){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>no(new Error('OCR library could not load (internet or site blocked)'));document.head.appendChild(s);});}
+    try{this.worker=await Tesseract.createWorker('eng');}catch(e){this.failed='OCR could not start: '+(e&&e.message||e);throw new Error(this.failed);}
+    return this.worker;
+  },
+  async page(pdfPage){
+    const w=await this.load();
+    const vp=pdfPage.getViewport({scale:2.2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+    await pdfPage.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+    const {data}=await w.recognize(c);
+    return (data.text||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+  }
+};
+
 async function pdfLines(file,onProg){
   const lib=await window.__pdfReady;
   const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;const out=[];const pages=[];S._pages=pages;
@@ -700,8 +766,11 @@ async function pdfLines(file,onProg){
     it.sort((a,b)=>b.y-a.y||a.x-b.x);const rows=[];
     for(const i of it){const r=rows.find(r=>Math.abs(r.y-i.y)<3);if(r)r.a.push(i);else rows.push({y:i.y,a:[i]});}
     rows.sort((a,b)=>b.y-a.y);
-    const pl=[];for(const r of rows){r.a.sort((a,b)=>a.x-b.x);let s='',end=null;for(const i of r.a){if(end!==null&&i.x-end>1)s+=' ';s+=i.s;end=i.x+i.w;}const t=s.replace(/\s+/g,' ').trim();out.push(t);pl.push(t);}
-    pages.push({n:p,lines:pl,text:pl.join('\n')});
+    let pl=[];for(const r of rows){r.a.sort((a,b)=>a.x-b.x);let s='',end=null;for(const i of r.a){if(end!==null&&i.x-end>1)s+=' ';s+=i.s;end=i.x+i.w;}const t=s.replace(/\s+/g,' ').trim();pl.push(t);}
+    let ocr=false;
+    if(OCR.on&&pl.join('').replace(/\s/g,'').length<40){try{if(onProg) onProg(p,pdf.numPages,'ocr');pl=await OCR.page(await pdf.getPage(p));ocr=true;}catch(e){S.ocrMsg=e.message;}}
+    pl.forEach(t=>out.push(t));
+    pages.push({n:p,lines:pl,text:pl.join('\n'),ocr});
     if(onProg) onProg(p,pdf.numPages);
   }
   return out;
@@ -731,13 +800,14 @@ $('f').onchange=e=>{if(e.target.files[0]) load(target,e.target.files[0]);};
 async function load(k,file){
   const st=$('s-'+k);st.textContent='Reading '+file.name+' …';
   try{
-    const lines=await pdfLines(file,(p,n)=>{if(n>5) st.textContent=`Reading ${file.name} — page ${p}/${n}`;});
+    const lines=await pdfLines(file,(p,n,o)=>{if(n>5||o) st.textContent=o?`Reading scanned page ${p}/${n} (OCR)…`:`Reading ${file.name} — page ${p}/${n}`;});
+    const nOcr=(S._pages||[]).filter(x=>x.ocr).length;
     if(k==='mou'&&MODE==='ins'){
       const t={};for(const L of lines){const m=L.match(/^(?:\d+\s+)?([A-Z][A-Z0-9.+\-\/]{2,}\d[A-Z0-9]*)\s+(.+?)\s+([\d,]+(?:\.\d{1,2})?)$/);if(m){const v=num(m[3]);t[m[1]]={d:m[2],c:'',r:{I:[v,v,v]}};}}
       const n=Object.keys(t).length;if(n<5){st.textContent=`Only ${n} tariff lines found in ${file.name} — not used`;return;}
       S.tariff=t;S.tariffMsg=`${file.name}: ${n} agreed tariff items loaded`;st.textContent=S.tariffMsg;
     }else if(k==='docket'){
-      S.docketLines=lines;S.docketPages=S._pages;S.docketName=file.name;st.textContent=`${file.name}: ${S._pages.length} pages read`+(S._pages.filter(p=>p.text.length<40).length?` — ${S._pages.filter(p=>p.text.length<40).length} scanned page(s) without text`:'');
+      S.docketLines=lines;S.docketPages=S._pages;S.docketName=file.name;st.textContent=`${file.name}: ${S._pages.length} pages read`+(nOcr?` · ${nOcr} scanned page(s) read by OCR`:'')+(S._pages.filter(p=>p.text.length<40).length?` — ${S._pages.filter(p=>p.text.length<40).length} page(s) still without text${S.ocrMsg?' ('+S.ocrMsg+')':''}`:'');
     }else if(k==='mou'){
       const r=parseRateList(lines);const n=Object.keys(r).length;
       if(n<20){st.textContent=`Only ${n} codes found in ${file.name} — kept the built-in CGHS list`;return;}
@@ -745,7 +815,7 @@ async function load(k,file){
       RATES=Object.assign({},RATES_BUILTIN,r);S.mouLoaded=true;S.mouMsg=`${file.name}: ${n} codes loaded (overrides built-in)`;st.textContent=S.mouMsg;
     }else{
       const bill=parseBill(lines);S[k]=bill;S[k+'Lines']=lines;
-      st.textContent=`${file.name}: ${bill.items.length} lines read, total ${inr(bill.head.grandTotal||bill.items.reduce((s,l)=>s+l.amount,0))}`;
+      st.textContent=`${file.name}: ${bill.items.length} lines read, total ${inr(bill.head.grandTotal||bill.items.reduce((s,l)=>s+l.amount,0))}`+(nOcr?` · ${nOcr} scanned page(s) read by OCR — check the amounts`:'');
       if(!bill.items.length) st.textContent=`${file.name}: no bill lines recognised — check it is a text PDF, not a scan`;
     }
     $('d-'+k).classList.add('ok');
@@ -781,7 +851,7 @@ function run(){
   S.res=Object.assign(res,{before,after,o,dk:res.dk||null});
   $('results').style.display='block';render();
 }
-const TABS=[['sum','Summary'],['find','Findings'],['docket','Docket audit'],['visits','Consultation visits / day'],['np','Non-payable list'],['cmp','Before vs After'],['proc','Procedures'],['lines','Converted bill lines'],['check','Audit checklist'],['raw','Extracted text']];
+const TABS=[['sum','Summary'],['find','Findings'],['docket','Docket audit'],['visits','Consultation visits / day'],['np','Non-payable list'],['cmp','Before vs After'],['proc','Procedures'],['lines','Converted bill lines'],['check','Audit checklist'],['report','Audit report'],['raw','Extracted text']];
 let curTab='sum';
 function render(){
   const R=S.res,T=totals(R.after,R.findings);R.T=T;
@@ -811,12 +881,12 @@ function render(){
   $('tabs').innerHTML=TABS.map(([k,l])=>`<div class="tab ${k===curTab?'on':''}" data-k="${k}">${l}</div>`).join('');
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{curTab=t.dataset.k;render();});
   $('panes').innerHTML=TABS.map(([k])=>`<div class="pane ${k===curTab?'on':''}" id="p-${k}"></div>`).join('');
-  ({docket:pDocket,np:pNp,sum:pSum,find:pFind,visits:pVisits,cmp:pCmp,proc:pProc,lines:pLines,check:pCheck,raw:pRaw})[curTab]();
+  ({report:pReport,docket:pDocket,np:pNp,sum:pSum,find:pFind,visits:pVisits,cmp:pCmp,proc:pProc,lines:pLines,check:pCheck,raw:pRaw})[curTab]();
 }
 const pill=s=>`<span class="pill ${s==='Under-billed'?'p-ok':s==='Disallow'?'p-dis':s==='Review'?'p-rev':s==='OK'?'p-ok':'p-inf'}">${s}</span>`;
 function pSum(){
   const R=S.res,T=R.T;const by={};
-  for(const f of R.findings){if(f.add) continue;const k=f.rule;by[k]=by[k]||{n:0,amt:0,sev:f.sev};if(f.sev==='Disallow')by[k].sev='Disallow';by[k].n++;if(f.apply)by[k].amt+=f.deduct;}
+  for(const f of R.findings){if(f.add) continue;const k=f.rule;by[k]=by[k]||{n:0,amt:0,sev:f.sev};if(f.sev==='Disallow')by[k].sev='Disallow';by[k].n++;if(f.apply)by[k].amt+=(T.eff[f.id]||0);}
   const rows=Object.entries(by).sort((a,b)=>b[1].amt-a[1].amt);
   if(R.o.mode==='ins'){const I=R.IT,o=R.o;
     $('p-sum').innerHTML=`<div class="note">Insurance audit${o.insName?' — <b>'+esc(o.insName)+'</b>':''}. IRDAI Master Circular on Health Insurance (29.05.2024): List I not payable, Lists II–IV subsumed. Room rent limit ${o.insRoom?'₹'+o.insRoom+'/day':o.insRoomPct?o.insRoomPct+'% of SI':'not set'}, ICU limit ${o.insICU?'₹'+o.insICU+'/day':o.insICUPct?o.insICUPct+'% of SI':'not set'}. Proportionate deduction ${o.insProp?'applied to associated charges only (not ICU, medicines, consumables, implants, diagnostics)':'off'}.</div>
@@ -839,7 +909,7 @@ function pSum(){
   <div class="note">Rates used: <b>${R.o.scheme}</b>, Tier <b>${R.o.tier}</b>, <b>${['Non-NABH','NABH','Super speciality'][R.o.col]}</b>, ward <b>${R.o.ward}</b>. CGHS rule applied throughout: <i>CGHS rate or actual hospital charge, whichever is less</i>. ICU days (CC001 ₹5,400) are treated as all-inclusive of monitoring, equipment, oxygen and nursing (Annexure-III).</div>
   <table><tr><th>Rule</th><th class="n">Findings</th><th class="n">Deduction applied</th></tr>
   ${rows.map(([k,v])=>`<tr><td>${pill(v.sev)} ${esc(k)}</td><td class="n">${v.n}</td><td class="n">${inr(v.amt)}</td></tr>`).join('')}
-  <tr><td><b>Line deductions (before offsetting the bill discount)</b></td><td></td><td class="n"><b>${inr(T.ded)}</b></td></tr>
+  <tr><td><b>Line deductions (each line counted once; before offsetting the bill discount)</b></td><td></td><td class="n"><b>${inr(T.ded)}</b></td></tr>
   ${T.disc?`<tr><td>Less: procedure discount already given in bill (offset against procedure deductions of ${inr(T.procDed)})</td><td></td><td class="n">− ${inr(Math.min(T.disc,T.procDed))}</td></tr>`:''}
   <tr><td><b>Net audit deduction</b></td><td></td><td class="n"><b>${inr(T.ded-T.procDed+T.procEff)}</b></td></tr>
   ${T.addAmt?`<tr><td>${pill('Under-billed')} Add: consultations short of ${R.o.maxPerDay} per day</td><td class="n">${R.findings.filter(f=>f.add&&f.apply).reduce((s,f)=>s+f.line.qty,0)} visits</td><td class="n">+ ${inr(T.addAmt)}</td></tr>`:''}
@@ -1009,6 +1079,36 @@ function pDocket(){
   <h3 style="font-size:15px;margin:18px 0 6px">Page map</h3>
   <table><tr><th class="n">Page</th><th>Document found</th><th>First line</th></tr>${dk.pages.map(p=>`<tr><td class="n">${p.n}</td><td>${esc(p.types.join(', ')||'—')}</td><td class="muted">${esc(p.first.slice(0,110))}</td></tr>`).join('')}</table>
   <p class="muted">Docket findings (missing reports, pharmacy bills, invoices) are also listed in Findings, unticked. Tick them to deduct.</p>`;
+}
+function pReport(){
+  const R=S.res,T=R.T,h=R.after.head,hb=R.before?R.before.head:{},INS=R.o.mode==='ins',I=INS?insTotals(T,R.o):null;
+  const ap=R.findings.filter(f=>f.apply&&(f.deduct||f.add)).sort((a,b)=>(b.deduct||0)-(a.deduct||0));
+  const rev=R.findings.filter(f=>!f.apply);const byRule={};ap.forEach(f=>{const v=T.eff[f.id]||0;if(v>0.004)byRule[f.rule]=(byRule[f.rule]||0)+v;});
+  const auto=autoCheck();const chk=CK().map((c,i)=>[c,auto[i]?auto[i][0]:'Manual',(S.check[i]||{}).v||'']).filter(x=>x[1]==='Check'||x[2]==='No');
+  const d=new Date();const today=`${String(d.getDate()).padStart(2,'0')}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]}-${d.getFullYear()}`;
+  $('p-report').innerHTML=`<div class="bar noprint">${window.top===window?'<button onclick="window.print()">Print / Save as PDF</button>':'<span class="muted">Open the GitHub version to print; here you can copy the report.</span>'}</div>
+  <div class="rep"><h2>${INS?'Insurance / TPA':'CGHS / Corporate'} IP Bill Audit Report</h2><div class="sub">Audit department · ${today}</div>
+  <table><tr><td><b>Patient</b></td><td>${esc(h.patient||hb.patient||'')}</td><td><b>IP / admission no</b></td><td>${esc(h.admission||hb.admission||'')}</td></tr>
+  <tr><td><b>${INS?'Insurer / TPA':'Organisation'}</b></td><td>${esc(INS?R.o.insName:(h.org||hb.org||''))}</td><td><b>Bill no</b></td><td>${esc(h.billNo||'')}</td></tr>
+  <tr><td><b>Consultant</b></td><td>${esc(h.consultant||hb.consultant||'')}</td><td><b>DOA / DOD</b></td><td>${esc((h.doa||hb.doa||'')+' / '+(h.dod||''))}</td></tr>
+  <tr><td><b>Procedure</b></td><td colspan="3">${esc(h.procedure||'—')}</td></tr>
+  <tr><td><b>Tariff</b></td><td colspan="3">${INS?`Insurance${R.o.insRoom?' · room ₹'+R.o.insRoom+'/day':R.o.insRoomPct?' · room '+R.o.insRoomPct+'% SI':''}${R.o.insCopay?' · co-pay '+R.o.insCopay+'%':''}`:`CGHS Tier ${R.o.tier} · ${['Non-NABH','NABH','Super speciality'][R.o.col]} · ${R.o.ward} ward`}</td></tr></table>
+  <h3 style="font-size:14px;margin:8px 0 2px">Amounts</h3>
+  <table><tr><td>${INS?'Bill to insurer':'Bill after conversion'}</td><td class="n">${inr(T.billTotal)}</td></tr>${T.disc?`<tr><td>Discount in bill</td><td class="n">− ${inr(T.disc)}</td></tr>`:''}<tr><td>Net claimed</td><td class="n">${inr(T.net)}</td></tr>
+  ${Object.entries(byRule).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td style="padding-left:18px">Less: ${esc(k)}</td><td class="n">${inr(v)}</td></tr>`).join('')}
+  ${T.procDed&&T.disc?`<tr><td style="padding-left:18px">Add back: discount already given on procedure</td><td class="n">+ ${inr(Math.min(T.disc,T.procDed))}</td></tr>`:''}
+  ${T.addAmt?`<tr><td style="padding-left:18px">Add: consultations short-billed</td><td class="n">+ ${inr(T.addAmt)}</td></tr>`:''}
+  <tr><td><b>${INS?'Admissible amount':'Audited admissible amount'}</b></td><td class="n"><b>${inr(INS?I.adm:T.audited)}</b></td></tr>
+  ${INS?`<tr><td>Co-pay / deductible / caps</td><td class="n">− ${inr(I.cp+I.ded+I.subCut+I.caps.reduce((s,c)=>s+c[1],0))}</td></tr><tr><td><b>Expected insurer payable</b></td><td class="n"><b>${inr(I.insurer)}</b></td></tr><tr><td><b>Patient to pay</b></td><td class="n"><b>${inr(I.patient)}</b></td></tr>`:''}
+  <tr><td>Non-payable to collect from patient</td><td class="n">${inr(T.nme)}</td></tr></table>
+  <h3 style="font-size:14px;margin:8px 0 2px">Deductions applied (${ap.filter(f=>f.add||(T.eff[f.id]||0)>0.004).length})</h3>
+  <table><tr><th>Date</th><th>Item</th><th>Reason</th><th class="n">Amount</th></tr>${ap.filter(f=>f.add||(T.eff[f.id]||0)>0.004).sort((a,b)=>(T.eff[b.id]||0)-(T.eff[a.id]||0)).slice(0,30).map(f=>`<tr><td>${fmtD(f.line.date)}</td><td>${esc(f.line.desc)}</td><td>${esc(f.rule)}</td><td class="n">${f.add?'+ '+inr(f.add):inr(T.eff[f.id])}</td></tr>`).join('')}${ap.length>30?`<tr><td colspan="4" class="muted">… ${ap.length-30} more in the Excel report</td></tr>`:''}</table>
+  <p><b>For review (not deducted):</b> ${rev.length} item(s)${rev.length?' — '+[...new Set(rev.map(f=>f.rule))].slice(0,8).join(', '):''}.</p>
+  ${R.dk?`<p><b>Docket:</b> ${R.dk.pages.length} pages; missing: ${esc(R.dk.missing.join(', ')||'none')}.</p>`:''}
+  ${chk.length?`<p><b>Checklist points to clear:</b> ${chk.map(x=>esc(x[0])).join('; ')}.</p>`:''}
+  <p><b>Auditor remarks</b></p><textarea id="rep-rem" placeholder="Remarks for HOD">${esc(S.repRem||'')}</textarea>
+  <div class="sig"><div>Audited by</div><div>Checked by</div><div>HOD — Audit</div></div></div>`;
+  $('rep-rem').oninput=e=>{S.repRem=e.target.value;};
 }
 function pRaw(){
   $('p-raw').innerHTML=`<p class="muted">The text read from each PDF — use this if a line seems missing.</p><h4>After-conversion bill</h4><pre class="raw">${esc((S.afterLines||[]).join('\n'))}</pre><h4>Before-conversion bill</h4><pre class="raw">${esc((S.beforeLines||[]).join('\n'))}</pre>${S.docketLines?`<h4>Docket</h4><pre class="raw">${esc(S.docketLines.join('\n'))}</pre>`:''}`;

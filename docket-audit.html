@@ -41,6 +41,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #modal{position:fixed;inset:0;background:rgba(10,20,30,.7);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:30px;z-index:9}#modal canvas{max-width:min(900px,100%);height:auto;background:#fff}#modal.on{display:flex}
 #results{display:none}
 @media(max-width:600px){main{padding:12px}.pane{padding:8px}table{font-size:12px}}
+
+.rep{max-width:820px;margin:0 auto;background:#fff;color:#111;font-size:13px}.rep h2{font-size:18px;margin:0 0 2px}.rep .sub{color:#555;margin-bottom:10px}
+.rep table{margin:6px 0 12px}.rep th{background:#eef2f5}.rep .sig{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:40px}.rep .sig div{border-top:1px solid #333;padding-top:4px;text-align:center}
+.rep textarea{width:100%;min-height:70px;font:inherit;border:1px solid #ccd;border-radius:6px;padding:6px}
+@media print{body *{visibility:hidden}.rep,.rep *{visibility:visible}.rep{position:absolute;left:0;top:0;width:100%}.rep .noprint{display:none}.rep textarea{border:0;resize:none}}
+
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -331,7 +337,7 @@ function runAudit(RATES,before,after,opt){
   }
   // lookup + per-line rules
   for(const l of A){
-    if(Math.abs(l.qty*l.rate-l.amount)>1) add(l,'Review','Arithmetic',`Qty × Rate = ${(l.qty*l.rate).toFixed(2)} but amount is ${l.amount.toFixed(2)}`,0);
+    if(Math.abs(Math.abs(l.qty*l.rate)-Math.abs(l.amount))>1) add(l,'Review','Arithmetic',`Qty × Rate = ${(l.qty*l.rate).toFixed(2)} but amount is ${l.amount.toFixed(2)}`,0);
     if(l.isReturn) continue;
     if(INS){insLine(l);continue;}
     if(l.isConsult){
@@ -457,6 +463,25 @@ function runAudit(RATES,before,after,opt){
       }
     }
   }
+  // ---- general bill checks (all modes) ----
+  {
+    const doa=normDate((after.head&&after.head.doa)||(before&&before.head&&before.head.doa)||'');
+    const dod=normDate((after.head&&after.head.dod)||'');
+    // duplicate lines: same date, item, qty and rate billed more than once (not pharmacy, not returns)
+    const dup={};A.filter(l=>!l.isReturn&&!l.isPharm&&!l.isConsult).forEach(l=>{const k=[l.date,l.code||norm(l.desc),l.qty,l.rate].join('|');(dup[k]=dup[k]||[]).push(l);});
+    Object.values(dup).forEach(a=>{if(a.length>1&&!/PER HOUR|OXYGEN|GRBS|ABG|NEBUL/i.test(a[0].desc)) a.slice(1).forEach(l=>add(l,'Review','Possible duplicate',`${l.desc} billed ${a.length} times on ${l.date} with the same quantity and rate — check it was given ${a.length} times`,l.amount));});
+    // outside the stay
+    A.filter(l=>!l.isReturn&&l.date).forEach(l=>{
+      if(doa&&l.date<doa) add(l,'Review','Outside stay dates',`Billed on ${l.date}, before admission (${doa})`,l.amount);
+      else if(dod&&l.date>dod) add(l,'Review','Outside stay dates',`Billed on ${l.date}, after discharge (${dod})`,l.amount);});
+    // pharmacy: returned more than issued
+    const ph={};A.filter(l=>l.isPharm).forEach(l=>{const k=l.code||norm(l.desc);const g=ph[k]=ph[k]||{iss:0,ret:0,amt:0,ret$:0,first:null};if(l.isReturn||l.amount<0){g.ret+=Math.abs(l.qty);g.ret$+=Math.abs(l.amount);}else{g.iss+=l.qty;g.amt+=l.amount;g.first=g.first||l;}});
+    Object.values(ph).forEach(g=>{if(g.first&&g.ret>g.iss+0.001) add(g.first,'Review','Return exceeds issue',`${g.first.desc}: ${g.ret} returned but only ${g.iss} issued — check the pharmacy return entries`,0);});
+    // high-value single lines that are not procedures / implants / room
+    A.filter(l=>!l.isReturn&&l.amount>=10000&&!l.isProc&&!IMPLANT_RE.test(l.desc)&&!/ICU|ROOM|WARD|PACKAGE/i.test(l.desc)).forEach(l=>add(l,'Review','High-value item',`₹${l.amount.toFixed(2)} on one line — check the indication, order and (for drugs) the batch / invoice`,0));
+    // zero or negative rates on positive lines
+    A.filter(l=>!l.isReturn&&l.qty>0&&l.rate<=0).forEach(l=>add(l,'Review','Zero-rate line',`${l.desc} billed with rate ₹${l.rate}`,0));
+  }
   // per-day duplicates
   const perDay={};
   for(const l of A){ if(l.isReturn||l.isPharm||l.isConsult) continue;
@@ -516,19 +541,23 @@ function runAudit(RATES,before,after,opt){
   return {findings,compare,visits,icuDates:[...icuDates],nonPay,procs,packages};
 }
 function totals(after,findings){
-  const by=new Map();const npCovered=new Set();let npDed=0;
-  for(const f of findings) if(f.apply&&f.group){f.group.forEach(l=>npCovered.add(l));npDed+=f.deduct;}
-  for(const f of findings) if(f.apply&&!f.group&&!npCovered.has(f.line)){const c=by.get(f.line)||0; by.set(f.line,Math.max(c,Math.min(f.deduct,Math.abs(f.line.amount))));}
-  for(const f of findings) if(f.apply&&f.group){const pos=f.group.filter(l=>l.amount>0);const sp=pos.reduce((s,l)=>s+l.amount,0)||1;pos.forEach(l=>{by.set(l,(by.get(l)||0)+f.deduct*l.amount/sp);});}
-  for(const [l,v] of by) if(v>Math.abs(l.amount)) by.set(l,Math.abs(l.amount));
-  let ded=0,procDed=0; for(const [l,v] of by){ded+=v; if(/Procedure|Package|Surgery/i.test(l.section)) procDed+=v;}
+  // each line's deduction counts once: grouped findings share by amount; otherwise the largest ticked finding wins
+  const contrib=new Map(),covered=new Set();
+  const push=(l,f,v)=>{const a=contrib.get(l)||[];a.push({f,v});contrib.set(l,a);};
+  for(const f of findings) if(f.apply&&f.group){f.group.forEach(l=>covered.add(l));const pos=f.group.filter(l=>l.amount>0);const sp=pos.reduce((s,l)=>s+l.amount,0)||1;pos.forEach(l=>push(l,f,f.deduct*l.amount/sp));}
+  const best=new Map();
+  for(const f of findings) if(f.apply&&!f.group&&!covered.has(f.line)&&f.deduct>0){const c=best.get(f.line);const v=Math.min(f.deduct,Math.abs(f.line.amount||0));if(!c||v>c.v) best.set(f.line,{f,v});}
+  for(const [l,b] of best) push(l,b.f,b.v);
+  const by=new Map(),eff={};let ded=0,procDed=0;
+  for(const [l,arr] of contrib){let t=arr.reduce((s,x)=>s+x.v,0);const cap=Math.abs(l.amount||0);const k=t>cap&&t>0?cap/t:1;t=Math.min(t,cap);
+    arr.forEach(x=>{eff[x.f.id]=(eff[x.f.id]||0)+x.v*k;});by.set(l,t);ded+=t;if(/Procedure|Package|Surgery/i.test(l.section)) procDed+=t;}
   const h=after.head; const lineSum=after.items.reduce((s,l)=>s+l.amount,0);
   const billTotal=h.grandTotal||lineSum; const disc=h.discount||0; const net=h.net||(billTotal-disc);
   const procEff=Math.max(0,procDed-disc);
   let addAmt=0; for(const f of findings) if(f.apply&&f.add) addAmt+=f.add;
-  let nme=0,inc=0; for(const f of findings) if(f.apply&&f.np){ if(f.np.k==='NME') nme+=f.deduct; else inc+=f.deduct; }
+  let nme=0,inc=0; for(const f of findings) if(f.apply&&f.np){ if(f.np.k==='NME') nme+=eff[f.id]||0; else inc+=eff[f.id]||0; }
   const audited=net-(ded-procDed)-procEff+addAmt;
-  return {lineSum,billTotal,disc,net,ded,procDed,procEff,audited,perLine:by,nme,inc,addAmt};
+  return {lineSum,billTotal,disc,net,ded,procDed,procEff,audited,perLine:by,nme,inc,addAmt,eff};
 }
 function insTotals(T,opt){
   const adm=T.audited;const sub=+opt.insSub>0?Math.min(adm,+opt.insSub):adm;
@@ -684,6 +713,23 @@ const fmtD=d=>{if(!d) return '';const [y,m,dd]=d.split('-');return `${dd}-${['Ja
 const S={mode:'cghs',docket:null,bill:null,override:{},act:{},res:null,tab:'find'};
 try{S.mode=localStorage.getItem('docket_mode')||'cghs'}catch(e){}
 
+// ===== OCR for scanned pages (tesseract.js, loaded only when needed) =====
+const OCR={on:true,worker:null,failed:'',
+  async load(){
+    if(this.worker) return this.worker; if(this.failed) throw new Error(this.failed);
+    if(!window.Tesseract){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>no(new Error('OCR library could not load (internet or site blocked)'));document.head.appendChild(s);});}
+    try{this.worker=await Tesseract.createWorker('eng');}catch(e){this.failed='OCR could not start: '+(e&&e.message||e);throw new Error(this.failed);}
+    return this.worker;
+  },
+  async page(pdfPage){
+    const w=await this.load();
+    const vp=pdfPage.getViewport({scale:2.2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+    await pdfPage.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+    const {data}=await w.recognize(c);
+    return (data.text||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+  }
+};
+
 async function readPdf(file,onProg){
   const lib=await window.__pdfReady;
   const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
@@ -693,9 +739,12 @@ async function readPdf(file,onProg){
     const it=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],w:i.width}));
     it.sort((a,b)=>b.y-a.y||a.x-b.x);const rows=[];
     for(const i of it){const r=rows.find(r=>Math.abs(r.y-i.y)<3);if(r)r.a.push(i);else rows.push({y:i.y,a:[i]});}
-    rows.sort((a,b)=>b.y-a.y);const pl=[];
-    for(const r of rows){r.a.sort((a,b)=>a.x-b.x);let s='',end=null;for(const i of r.a){if(end!==null&&i.x-end>1)s+=' ';s+=i.s;end=i.x+i.w;}const t=s.replace(/\s+/g,' ').trim();pl.push(t);lines.push(t);}
-    pages.push({n:p,lines:pl,text:pl.join('\n')});if(onProg) onProg(p,pdf.numPages);
+    rows.sort((a,b)=>b.y-a.y);let pl=[];
+    for(const r of rows){r.a.sort((a,b)=>a.x-b.x);let s='',end=null;for(const i of r.a){if(end!==null&&i.x-end>1)s+=' ';s+=i.s;end=i.x+i.w;}const t=s.replace(/\s+/g,' ').trim();pl.push(t);}
+    let ocr=false;
+    if(OCR.on&&pl.join('').replace(/\s/g,'').length<40){try{if(onProg) onProg(p,pdf.numPages,'ocr');pl=await OCR.page(await pdf.getPage(p));ocr=true;}catch(e){S.ocrMsg=e.message;}}
+    pl.forEach(t=>lines.push(t));
+    pages.push({n:p,lines:pl,text:pl.join('\n'),ocr});if(onProg) onProg(p,pdf.numPages);
   }
   return {pdf,pages,lines,name:file.name};
 }
@@ -707,10 +756,10 @@ for(const k of ['docket','bill']){const d=$('d-'+k);
 $('f').onchange=e=>{if(e.target.files[0]) load(target,e.target.files[0]);};
 async function load(k,file){
   const st=$('s-'+k);st.textContent='Reading '+file.name+' …';
-  try{const r=await readPdf(file,(p,n)=>{st.textContent=`Reading ${file.name} — page ${p}/${n}`;});
+  try{const r=await readPdf(file,(p,n,o)=>{st.textContent=o?`Reading scanned page ${p}/${n} (OCR)…`:`Reading ${file.name} — page ${p}/${n}`;});
     S[k]=r;if(k==='docket'){S.override={};S.act={};}
     const sc=r.pages.filter(p=>p.text.replace(/\s/g,'').length<40).length;
-    st.textContent=`${file.name}: ${r.pages.length} pages read${sc?` — ${sc} scanned page(s) without text`:''}`;$('d-'+k).classList.add('ok');
+    const no=r.pages.filter(p=>p.ocr).length;st.textContent=`${file.name}: ${r.pages.length} pages read`+(no?` · ${no} scanned page(s) read by OCR`:'')+(sc?` — ${sc} page(s) still without text${S.ocrMsg?' ('+S.ocrMsg+')':''}`:'');$('d-'+k).classList.add('ok');
     run();
   }catch(err){console.error(err);st.textContent='Could not read '+file.name+': '+(err&&err.message||err);}
 }
@@ -737,7 +786,7 @@ function run(){
   F.forEach(f=>{const k=f.what+'|'+f.ref;f.key=k;const a=S.act[k]||{};f.action=a.v||'Pending';f.remark=a.r||'';});
   S.res={dk,bill,F};$('results').style.display='block';render();
 }
-const TABS=[['find','Findings'],['check','Document checklist'],['cross','Cross-checks'],['map','Page map'],['raw','Extracted text']];
+const TABS=[['find','Findings'],['check','Document checklist'],['cross','Cross-checks'],['map','Page map'],['report','Docket report'],['raw','Extracted text']];
 const sevPill=s=>`<span class="pill ${s==='Missing'||s==='Mismatch'?'p-red':s==='At risk'?'p-red':s==='OK'?'p-grn':'p-amb'}">${esc(s)}</span>`;
 function render(){
   const {dk,bill,F}=S.res,h=bill.head;
@@ -748,7 +797,7 @@ function render(){
     .map(([l,v,c])=>`<div class="kpi ${c}"><div class="l">${l}</div><div class="v">${esc(v)}</div></div>`).join('');
   $('tabs').innerHTML=TABS.map(([k,l])=>`<div class="tab ${k===S.tab?'on':''}" data-k="${k}">${l}</div>`).join('');
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{S.tab=t.dataset.k;render();});
-  ({find:pFind,check:pCheck,cross:pCross,map:pMap,raw:pRaw})[S.tab]();
+  ({find:pFind,check:pCheck,cross:pCross,map:pMap,report:pReport,raw:pRaw})[S.tab]();
 }
 function pFind(){
   const {F}=S.res;
@@ -777,7 +826,7 @@ let RENDER_Q=0;
 function pMap(){
   const {dk}=S.res;
   $('pane').innerHTML=`<div class="note">Each page with the document it was recognised as. Click a page to enlarge. If a page is tagged wrongly, choose the right type — the checklist and findings update at once.</div>
-  <div class="grid">${dk.pages.map(p=>`<div class="pg ${p.types.length?'':'miss'}"><canvas data-p="${p.n}" width="150" height="200"></canvas><div class="t">Page ${p.n}${p.ov?' · set by you':''}</div>
+  <div class="grid">${dk.pages.map(p=>`<div class="pg ${p.types.length?'':'miss'}"><canvas data-p="${p.n}" width="150" height="200"></canvas><div class="t">Page ${p.n}${(S.docket.pages[p.n-1]||{}).ocr?' · OCR':''}${p.ov?' · set by you':''}</div>
   <select data-o="${p.n}"><option value="">${esc(p.types.join(', ')||'Not recognised')}</option>${DOC_TYPES.map(d=>`<option value="${d.k}" ${S.override[p.n]===d.k?'selected':''}>${esc(d.n)}</option>`).join('')}<option value="none" ${S.override[p.n]==='none'?'selected':''}>Other / not needed</option></select></div>`).join('')}</div>`;
   document.querySelectorAll('[data-o]').forEach(e=>e.onchange=()=>{if(e.value) S.override[e.dataset.o]=e.value;else delete S.override[e.dataset.o];run();});
   const q=++RENDER_Q;const cs=[...document.querySelectorAll('canvas[data-p]')];
@@ -788,6 +837,18 @@ async function thumb(c,q){try{const pg=await S.docket.pdf.getPage(+c.dataset.p);
 async function big(n){const pg=await S.docket.pdf.getPage(n);const vp=pg.getViewport({scale:1.6});const c=$('big');c.width=vp.width;c.height=vp.height;$('modal').classList.add('on');await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;}
 $('modal').onclick=()=>$('modal').classList.remove('on');
 document.addEventListener('keydown',e=>{if(e.key==='Escape') $('modal').classList.remove('on');});
+function pReport(){
+  const {dk,bill,F}=S.res,h=bill.head;const d=new Date();const today=`${String(d.getDate()).padStart(2,'0')}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]}-${d.getFullYear()}`;
+  const docs=dk.checks.filter(c=>!c.what.includes(':')&&/^(Hospital bill|Discharge summary|Death summary|ECG|Referral|Pre-authorisation|Claim form|ID card|Laboratory reports|Radiology|Pharmacy bills|Procedure \/ OT notes|Implant invoice & sticker|Consent forms)/.test(c.what));
+  $('pane').innerHTML=`<div class="bar noprint">${window.top===window?'<button onclick="window.print()">Print / Save as PDF</button>':'<span class="muted">Open the GitHub version to print; here you can copy the report.</span>'}</div>
+  <div class="rep"><h2>Claim Docket Audit Report</h2><div class="sub">${S.mode==='ins'?'Insurance / TPA':'CGHS / Corporate'} · ${today} · ${esc(S.docket.name)} (${dk.pages.length} pages)</div>
+  <table><tr><td><b>Patient</b></td><td>${esc(h.patient||'')}</td><td><b>IP / admission no</b></td><td>${esc(h.admission||'')}</td></tr><tr><td><b>Consultant</b></td><td>${esc(h.consultant||'')}</td><td><b>DOA / DOD</b></td><td>${esc((h.doa||'')+' / '+(h.dod||''))}</td></tr><tr><td><b>Diagnosis</b></td><td colspan="3">${esc(dk.diagnosis||'—')}</td></tr><tr><td><b>Bill total</b></td><td>${h.grandTotal?inr(h.grandTotal):'—'}</td><td><b>Amount at risk</b></td><td>${inr(F.reduce((s,f)=>s+f.amt,0))}</td></tr></table>
+  <h3 style="font-size:14px;margin:8px 0 2px">Documents</h3><table><tr><th>Document</th><th>Status</th><th>Pages</th></tr>${docs.map(c=>`<tr><td>${esc(c.what)}</td><td>${esc(c.status)}</td><td>${esc(c.detail)}</td></tr>`).join('')}</table>
+  <h3 style="font-size:14px;margin:8px 0 2px">Findings (${F.length})</h3><table><tr><th>#</th><th>Finding</th><th>Detail</th><th class="n">At risk</th><th>Action</th></tr>${F.map((f,i)=>`<tr><td>${i+1}</td><td>${esc(f.what)}</td><td>${esc(f.detail)}${f.remark?`<br><i>${esc(f.remark)}</i>`:''}</td><td class="n">${f.amt?inr(f.amt):'—'}</td><td>${esc(f.action)}</td></tr>`).join('')}</table>
+  <p><b>Auditor remarks</b></p><textarea id="rep-rem" placeholder="Remarks">${esc(S.repRem||'')}</textarea>
+  <div class="sig"><div>Audited by</div><div>Checked by</div><div>HOD — Audit</div></div></div>`;
+  $('rep-rem').oninput=e=>{S.repRem=e.target.value;};
+}
 function pRaw(){$('pane').innerHTML=S.docket.pages.map(p=>`<h4 style="margin:10px 0 4px">Page ${p.n}</h4><pre style="white-space:pre-wrap;background:#f6f8fa;padding:8px;border-radius:6px;font-size:11.5px;max-height:240px;overflow:auto">${esc(p.text||'(no text — scanned page)')}</pre>`).join('');}
 
 // ---- export ----
@@ -826,7 +887,7 @@ $('gsave').onclick=async()=>{
     m.textContent=`Saved ${n} rows to the CGHS Bill Audit Register (Docket tabs).`;
   }catch(e){m.textContent='Could not save: '+((e&&(e.code||e.message))||e);}finally{$('gsave').disabled=false;}
 };
-window.__S=S;
+window.__S=S;window.DocketTest={load};
 }
 </script>
 </body>
