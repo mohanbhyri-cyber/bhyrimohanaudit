@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796578445";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796578777";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -808,6 +808,49 @@ function docketAudit(pages,after,before,res,opt){
   const billAge=((h.age||hb.age||'').match(/(\d+)\s*Y/i)||[])[1];const sAge=(sumText.match(/AGE\s*[:\/]?\s*(\d{1,3})/i)||[])[1];
   if(sumText&&billAge) out.checks.push({what:'Age: bill vs summary',status:!sAge?'Check':Math.abs(sAge-billAge)<=1?'OK':'Mismatch',detail:`bill ${billAge} · summary ${sAge||'not found'}`});
   out.checks.filter(c=>c.status==='Mismatch'&&/Age/.test(c.what)).forEach(c=>out.findings.push({line:P,sev:'Review',rule:'Docket: mismatch',msg:`${c.what}: ${c.detail}`,deduct:0,apply:false}));
+  // ---- query-proof checks: what insurers / TPAs / CGHS most often raise queries on ----
+  const Q=(what,ok,detail,remark,need=true)=>{if(!need) return;out.checks.push({what,status:ok?'OK':'Check',detail,q:true});
+    if(!ok) out.findings.push({line:P,sev:'Review',rule:'Docket: query risk',remark:'Query risk — '+remark,msg:`Query risk — ${what}: ${detail}`,deduct:0,apply:false});};
+  const pText=k=>(out.types[k]||[]).map(n=>(pages.find(p=>p.n===n)||{}).text||'').join('\n');
+  const S_=sumText.toUpperCase(),ALL=all.toUpperCase(),hasDS=!!sumText;
+  if(hasDS){
+    const part=[['Presenting complaints',/CHIEF COMPLAINT|PRESENTING COMPLAINT|\bC\/O\b|COMPLAINTS? OF|PRESENTED WITH|COMPLAINING OF/],['History of present illness',/HISTORY OF PRESENT|\bH\/O\b|HISTORY\s*:|DURATION/],
+      ['Past history (K/C/O)',/PAST HISTORY|K\/C\/O|KNOWN CASE|NO (SIGNIFICANT )?PAST|NOT A KNOWN/],['Examination findings',/ON EXAMINATION|\bO\/E\b|GENERAL EXAMINATION|VITALS|\bBP\b\s*[:\-]?\s*\d|PULSE|\bPR\b\s*[:\-]?\s*\d|\bSPO2\b/],
+      ['Investigation summary',/INVESTIGATION/],['Treatment / course in hospital',/COURSE IN|TREATMENT GIVEN|HOSPITAL COURSE|MANAGEMENT|TREATED WITH|PROCEDURE DONE|TREATMENT\s*:/],
+      ['Condition at discharge',/CONDITION (AT|ON) DISCHARGE|DISCHARGED IN|HAEMODYNAMICALLY STABLE|HEMODYNAMICALLY STABLE|DECLARED DEAD/],['Follow-up advice',/FOLLOW.?UP|ADVICE|REVIEW (AFTER|ON|IN)|DECLARED DEAD/]];
+    const miss=part.filter(([,re])=>!re.test(S_)).map(([n])=>n);
+    Q('Discharge summary complete (complaints, history, findings, treatment, condition, advice)',!miss.length,miss.length?`missing: ${miss.join(', ')}`:'all sections present','incomplete discharge summary');
+    Q('Doctor registration number on discharge summary',/REG(N|ISTRATION)?\.?\s*NO|REG\.?\s*NO|\bMCI\b|\bNMC\b|\b(AP|TS|K|TN|M)MC\b|MEDICAL COUNCIL/.test(S_),/REG/.test(S_)?'found':'no registration number found — insurers query an unsigned / unregistered summary','doctor reg. no. not on summary');
+    Q('Admission and discharge time on summary',/\d{1,2}[:.]\d{2}\s*(AM|PM|HRS)?/.test(S_),'insurers check the 24-hour rule from the time','time not on summary',INS);
+    const dsProc=procs.filter(l=>{const k=key(l.desc);return k.length&&!k.some(w=>S_.includes(w));});
+    Q('Every billed procedure is written in the discharge summary',!dsProc.length,dsProc.length?`not mentioned: ${dsProc.map(l=>l.desc).join(', ')}`:`${procs.length} procedure(s) found in summary`,'procedure not in summary',procs.length>0);
+    const procText=(S_+'\n'+pText('otnote').toUpperCase());const imNo=implants.filter(l=>{const k=key(l.desc);return k.length&&!k.some(w=>procText.includes(w))&&!/IMPLANT|STENT|COIL|VALVE|MESH|PLATE|SCREW|LENS|IOL|GRAFT/.test(procText);});
+    Q('Implants used are recorded in summary / OT note',!imNo.length,imNo.length?`not recorded: ${imNo.map(l=>l.desc).join(', ')}`:`${implants.length} implant(s) recorded`,'implant not in summary / OT note',implants.length>0);
+    const ped=S_.match(/(K\/C\/O|KNOWN CASE OF|H\/O)[^\n]{0,60}?(DM|DIABET|HTN|HYPERTENS|CAD|CKD|ASTHMA|COPD|THYROID|EPILEP|CANCER|CA\b)[^\n]{0,40}/);
+    Q('Pre-existing disease: duration / first-consultation proof ready',!ped||/SINCE|YEARS?|YRS?|MONTHS?/.test(ped[0]),ped?`summary says "${ped[0].trim().slice(0,90)}" — keep duration and first-consultation papers ready (waiting-period query)`:'no pre-existing disease mentioned','pre-existing disease — keep first-consultation proof',INS&&!!ped);
+    const alc=S_.match(/[^\n]{0,30}(ALCOHOL|ETHANOL|SMOKER|SMOKING|TOBACCO|DRUG ABUSE|SUBSTANCE|INTOXICAT)[^\n]{0,30}/);
+    Q('Alcohol / substance history',!alc,alc?`"${alc[0].trim()}" — insurers may query an alcohol / substance exclusion; make sure the summary states the illness is not caused by it`:'not mentioned','alcohol / substance history in summary',INS&&!!alc);
+    const mlc=/\bRTA\b|ROAD TRAFFIC|ACCIDENT|ASSAULT|FALL FROM|POISON|BURNS?\b|SNAKE BITE|DOG BITE|HANGING|SELF.?HARM|\bMLC\b|INJURY/.test(S_);
+    Q('Accident / MLC case: MLC copy or FIR in docket',/MLC NO|M\.L\.C|MEDICO.?LEGAL|\bFIR\b|POLICE (INTIMATION|STATION)/.test(ALL),'accident / injury / poisoning case — MLC copy or FIR (or a declaration that it is not an MLC) is needed','MLC / FIR copy',mlc);
+    const bs=((h.age||hb.age||'').match(/MALE|FEMALE/i)||[''])[0].toUpperCase();const ss=(S_.match(/\b(FEMALE|MALE)\b|\b\d{1,3}\s*\/\s*([MF])\b|\b(MR|MRS|MS)\.?\s/)||[]);const sg=ss[1]||(ss[2]==='M'?'MALE':ss[2]==='F'?'FEMALE':ss[3]?(ss[3]==='MR'?'MALE':'FEMALE'):'');
+    Q('Gender: bill vs summary',!bs||!sg||bs===sg,`bill ${bs||'?'} · summary ${sg||'not found'}`,'gender mismatch',!!(bs&&sg));
+  }
+  const blood=A.filter(l=>!l.isReturn&&/BLOOD (BAG|TRANSFUSION|COMPONENT)|\bPRBC\b|PACKED (RED|CELL)|\bFFP\b|PLATELET (CONC|RDP|SDP|APHERESIS)|\bSDP\b|\bRDP\b|WHOLE BLOOD|CRYO/i.test(l.desc));
+  Q('Blood transfusion: blood bank bill / bag numbers / transfusion record',/BLOOD BANK|BAG NO|UNIT NO|DONOR|TRANSFUSION (RECORD|NOTE|CHART)/.test(ALL),`${blood.length} blood product line(s) billed`,'blood bank bill / transfusion record',blood.length>0);
+  const icu=A.some(l=>/ICU|CCU|HDU|VENTILAT|BIPAP/i.test(l.desc)&&!l.isPharm);
+  Q(INS?'Indoor case papers (progress / ICU / nursing notes)':'Case sheet / ICU notes for ICU or ventilator days',has('casesheet'),has('casesheet')?`page ${out.types.casesheet.join(', ')}`:(INS?'insurers ask for ICPs on almost every claim':'ICU / ventilator charged — keep ICU notes ready'),'indoor case papers / ICU notes',INS||icu);
+  if(INS){const ap=pText('approval').toUpperCase();
+    const net=h.net||h.grandTotal||0;
+    if(out.approved&&net>out.approved+1) Q('Enhancement approval for bill above the approved amount',/ENHANCE/.test(ap),`bill ₹${net.toLocaleString('en-IN')} > approved ₹${out.approved.toLocaleString('en-IN')} — enhancement / final approval letter needed`,'enhancement approval');
+    const aDOA=(ap.match(/(?:DATE OF ADMISSION|ADMISSION DATE|D\.?O\.?A\.?)[^\d]{0,25}(\d{1,2}[-\/. ][A-Z0-9]{2,9}[-\/. ,]+\d{2,4})/)||[])[1];
+    if(aDOA) Q('Admission date: approval vs bill',normDate(aDOA)===billDOA,`approval ${normDate(aDOA)} · bill ${billDOA||'?'}`,'admission date differs from approval');
+    const aDx=(ap.match(/(?:PROVISIONAL |FINAL )?DIAGNOSIS\s*:?\s*([^\n]{3,120})/)||[])[1];
+    if(aDx&&out.diagnosis!==undefined){const w=x=>new Set(String(x).toUpperCase().split(/[^A-Z]+/).filter(t=>t.length>3));const A1=w(aDx),D1=w(out.diagnosis||(sumText.match(/DIAGNOSIS\s*:?\s*([^\n]{3,120})/i)||[])[1]||'');
+      const sh=[...A1].filter(t=>D1.has(t));Q('Diagnosis: approval vs discharge summary',!D1.size||sh.length>0,`approval "${aDx.trim().slice(0,60)}" · summary "${[...D1].join(' ').slice(0,60)}"`,'diagnosis differs from approval');}
+    Q('Patient / insured signature or declaration',/PATIENT'?S? SIGN|SIGNATURE OF (THE )?(PATIENT|INSURED|ATTENDANT)|ATTENDANT'?S? SIGN|DECLARATION BY (THE )?(PATIENT|INSURED)|I HEREBY/.test(ALL),'no patient / attendant signature or declaration line found','patient signature / declaration');
+  }
+  if(expired) Q('Death certificate in docket',/DEATH CERTIFICATE|CERTIFICATE OF DEATH|MCCD|CAUSE OF DEATH/.test(ALL),'death case — death certificate / MCCD needed','death certificate');
+  const qc=out.checks.filter(c=>c.q);out.query={total:qc.length,ok:qc.filter(c=>c.status==='OK').length};
   out.expired=expired;
   return out;
 }
