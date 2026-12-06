@@ -16,7 +16,7 @@ header{background:var(--pri);color:#fff;padding:14px 24px}header h1{margin:0;fon
 main{max-width:1320px;margin:0 auto;padding:18px 20px 60px}
 .grid3{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}@media(max-width:1000px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.grid3{grid-template-columns:1fr}}
 .modes{display:flex;background:rgba(255,255,255,.15);border-radius:9px;padding:3px}.mode{background:none;color:#fff;font-weight:600;padding:7px 14px;border-radius:7px}.mode.on{background:#fff;color:var(--pri)}
-.ins,.mode-ins .cg{display:none}.mode-ins .ins{display:flex}.mode-ins label.ins{display:flex}
+.settings .ins{display:none}.mode-ins .settings .cg{display:none}.mode-ins .settings .ins{display:flex}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .drop{border:2px dashed #b9c4cf;border-radius:10px;padding:16px;text-align:center;cursor:pointer;background:#fafcfd;transition:.15s;min-height:132px;display:flex;flex-direction:column;justify-content:center;gap:4px}
 .drop:hover,.drop.over{border-color:var(--pri);background:var(--pri2)}.drop b{font-size:14px}.drop .st{font-size:12px;color:var(--mut)}.drop.ok{border-style:solid;border-color:var(--grn);background:var(--grn2)}
@@ -878,7 +878,8 @@ function render(){
     ...(T.addAmt?[['Consultations short-billed — add','+ '+inr(T.addAmt),'grn']]:[]),
     ...(R.packages&&R.packages.length?[[R.o.strictPackage?'Package-period items deducted':'Package-period items (review)',inr(R.findings.filter(f=>f.pkg).reduce((s,f)=>s+f.deduct,0)),R.o.strictPackage?'red':'']]:[]),
     ['Audited admissible amount',inr(T.audited),'grn']]).map(([l,v,c])=>`<div class="kpi ${c}"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
-  $('tabs').innerHTML=TABS.map(([k,l])=>`<div class="tab ${k===curTab?'on':''}" data-k="${k}">${l}</div>`).join('');
+  const INSL={cmp:'Final bill vs insurer bill',lines:'Bill lines',np:'IRDAI non-payable',proc:'Package'};
+  $('tabs').innerHTML=TABS.map(([k,l])=>`<div class="tab ${k===curTab?'on':''}" data-k="${k}">${R.o.mode==='ins'&&INSL[k]?INSL[k]:l}</div>`).join('');
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{curTab=t.dataset.k;render();});
   $('panes').innerHTML=TABS.map(([k])=>`<div class="pane ${k===curTab?'on':''}" id="p-${k}"></div>`).join('');
   ({report:pReport,docket:pDocket,np:pNp,sum:pSum,find:pFind,visits:pVisits,cmp:pCmp,proc:pProc,lines:pLines,check:pCheck,raw:pRaw})[curTab]();
