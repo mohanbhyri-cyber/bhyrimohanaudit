@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796578777";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796579159";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -220,6 +220,32 @@ function pkgDays(code,desc,cat,rate){
 }
 const ROOM_CAP={general:1500,semi:3000,private:4500}; // Annexure-III Table 1, per day
 const IMPLANT_RE=/COIL\b|MICROCOIL|SPIRALE|STENT|IMPLANT|VALVE|\bMESH\b|\bIOL\b|INTRA ?OCULAR LENS|\bLENS\b|BALLOON|GRAFT|\bPLATE\b|\bSCREWS?\b|PROSTHES|PACEMAKER|\bNAIL\b|K-?WIRE|\bCUP\b|\bSTEM\b|\bLINER\b|\bRODS?\b|\bCAGE\b|\bCLIPS?\b|OCCLUDER|\bICD\b|\bCRT-?[DP]?\b|\bANCHOR\b/i;
+// ----- Implant / stent ceiling prices (NPPA, excluding GST). Editable on the page. -----
+// Coronary stents w.e.f. 01.04.2026 (NPPA, WPI 0.64956%); knee implants: NPPA S.O. 2668(E) 16.08.2017 values + 10% allowed, extended to 15.01.2027.
+const IMPLANT_CEIL=[
+ {k:'des',n:'Coronary stent — drug eluting (DES / BVS)',c:39186.03,re:/DRUG.?ELUTING|\bDES\b|EVEROLIMUS|ZOTAROLIMUS|SIROLIMUS|BIOLIMUS|NOVOLIMUS|AMPHILIMUS|\bBVS\b|BIORESORB|BIODEGRAD|SCAFFOLD|XIENCE|RESOLUTE|ONYX|SYNERGY|PROMUS|ULTIMASTER|SUPRAFLEX|YUKON|BIOMIME|ORSIRO|FIREHAWK|METAFOR|ABLUMINUS|CRONUS|NEXGEN|TETRILIMUS/i,stent:true},
+ {k:'bms',n:'Coronary stent — bare metal (BMS)',c:10762.15,re:/BARE.?METAL|\bBMS\b/i,stent:true},
+ {k:'kfem_rev',n:'Knee — revision femoral component',c:69047,re:/(?=.*REVISION)(?=.*FEMORAL)/i,knee:true},
+ {k:'ktib_rev',n:'Knee — revision tibial component / tray',c:34342,re:/(?=.*REVISION)(?=.*TIBIA)/i,knee:true},
+ {k:'kins_rev',n:'Knee — revision articulating surface / insert',c:17457,re:/(?=.*REVISION)(?=.*(INSERT|ARTICULAT|BEARING|SPACER))/i,knee:true},
+ {k:'kfem_ti',n:'Knee — femoral, titanium / oxidised zirconium',c:42614,re:/(?=.*FEMORAL)(?=.*(TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM|\bOXZR\b))/i,knee:true},
+ {k:'kfem_hf',n:'Knee — femoral, high-flex',c:28446,re:/(?=.*FEMORAL)(?=.*HI.?FLEX|HIGH.?FLEX)/i,knee:true},
+ {k:'kfem',n:'Knee — femoral, cobalt chromium / other',c:26499,re:/FEMORAL/i,knee:true},
+ {k:'ktrayins_m',n:'Knee — tibial tray + insert single unit (metal tray)',c:29200,re:/(?=.*TIBIA)(?=.*INSERT)(?=.*(METAL|COCR|TITANIUM))/i,knee:true},
+ {k:'ktrayins',n:'Knee — tibial tray + insert single unit (all-poly)',c:14256,re:/(?=.*TIBIA)(?=.*(INSERT|ALL.?POLY))/i,knee:true},
+ {k:'ktib_ti',n:'Knee — tibial, titanium / oxidised zirconium',c:26708,re:/(?=.*TIBIA)(?=.*(TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM))/i,knee:true},
+ {k:'ktib',n:'Knee — tibial component / tray, cobalt chromium / other',c:18689,re:/TIBIA/i,knee:true},
+ {k:'kins',n:'Knee — articulating surface / insert',c:10505,re:/INSERT|ARTICULAT|BEARING|POLY.?ETHYLENE/i,knee:true},
+ {k:'kpat',n:'Knee — patella',c:4499,re:/PATELLA/i,knee:true}
+];
+const NOT_CORONARY=/\bDJ\b|DOUBLE ?J|URETER|BILIARY|PANCREA|OESOPH|ESOPHAG|COLONIC|ENTERAL|DUODEN|TRACHE|BRONCH|PERIPHERAL|CAROTID|RENAL ARTERY|ILIAC|FEMORAL ARTERY|POPLITEAL|INTRACRANIAL|FLOW DIVERTER|AORTIC|COVERED|SFA\b|BTK\b|VENOUS|LACRIMAL|ISTENT/i;
+function implantCeil(desc,ctx,over){
+  const D=String(desc||'').toUpperCase();const T=IMPLANT_CEIL.map(r=>Object.assign({},r,over&&over[r.k]!=null&&over[r.k]!==''?{c:+over[r.k]}:{}));
+  if(/STENT|SCAFFOLD|\bBVS\b/.test(D)&&!NOT_CORONARY.test(D)){const m=T.find(r=>r.stent&&r.re.test(D));if(m) return m;
+    if(/CORONARY|PTCA|\bPCI\b|\bDES\b/.test(D+' '+ctx)) return Object.assign({},T.find(r=>r.k==='des'),{guess:true});return null;}
+  if(/KNEE|\bTKR\b|\bTKA\b|ARTHROPLASTY/.test(D+' '+ctx)&&/FEMORAL|TIBIA|PATELLA|INSERT|ARTICULAT|BEARING|POLY.?ETHYLENE/.test(D)&&!/SCREW|CEMENT|BONE|HIP|ACETAB|STEM\b/.test(D)) return T.find(r=>r.knee&&r.re.test(D))||null;
+  return null;
+}
 const PKG_INC_HARD=/ANAESTH|ANESTH|O\.?T\.? CHARGE|OPERATION THEATRE|THEATRE CHARGE|SURGEON|ASSISTANT SURG|CATH ?LAB|PROCEDURE ROOM|RECOVERY ROOM|PRE.?ANAES|\bPAC\b|SCRUB|DRAPE|OT CONSUM|PROCEDURE CHARGE|PROFESSIONAL CHARGE|PHYSICIAN FEE/i;
 const addDays=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
 
@@ -555,6 +581,56 @@ function runAudit(RATES,before,after,opt){
     // zero or negative rates on positive lines
     A.filter(l=>!l.isReturn&&l.qty>0&&l.rate<=0&&!/Package/i.test(l.section)&&!/INCLUDED|PACKAGE/i.test(l.desc+' '+l.sub)).forEach(l=>add(l,'Review','Zero-rate line',`${l.desc} billed with rate ₹${l.rate}`,0));
   }
+  // ---- smart checks: unbundling, hours, stay days, repeats, rate consistency, fee ratios ----
+  {
+    const live=A.filter(l=>!l.isReturn&&l.date&&l.qty>0);
+    const tm=o=>{if(!o) return null;const d=normDate(o.d);if(!d||!o.t) return null;let [hh,mm]=o.t.split(':').map(Number);if(/PM/i.test(o.ap)&&hh<12) hh+=12;if(/AM/i.test(o.ap)&&hh===12) hh=0;return Date.parse(d+'T00:00:00Z')+(hh*60+mm)*6e4;};
+    const hd=after.head||{};const doa=normDate(hd.doa||''),dod=normDate(hd.dod||'');const t0=tm(hd.doaT),t1=tm(hd.dodT);
+    // 1. hourly items: no more than 24 hours in a day
+    const hr={};live.filter(l=>!l.isPharm&&/PER HOUR|PER HR\b|\/ ?HR\b|HOURLY/i.test(l.desc)).forEach(l=>{const k=l.date+'|'+(l.code||norm(l.desc));(hr[k]=hr[k]||[]).push(l);});
+    Object.values(hr).forEach(a=>{const q=a.reduce((s,l)=>s+l.qty,0);if(q>24.001){const l=a[a.length-1];add(l,'Disallow','More than 24 hours in a day',`${l.desc}: ${q} hours billed on ${l.date} — a day has only 24`,(q-24)*l.rate);}});
+    // 2. room / ICU days against the length of stay
+    const isRoom=l=>!l.isPharm&&/Ward|Room|Bed/i.test(l.section)&&/ROOM|WARD|BED|SUITE|SHARING|ICU|CCU|HDU|ACCOMMODATION/i.test(l.desc)&&!/NURSING|SIDE|MAKING|PAN|MONITOR|DIET/i.test(l.desc);
+    const roomL=live.filter(isRoom);const roomDays=roomL.reduce((s,l)=>s+l.qty,0);
+    if(roomL.length&&doa&&dod){const hrs=t0&&t1?(t1-t0)/36e5:null;const allowed=hrs!=null?Math.max(1,Math.ceil(hrs/24-0.0001)):Math.max(1,(Date.parse(dod)-Date.parse(doa))/864e5+1);
+      if(roomDays>allowed+0.001){const ex=roomDays-allowed;const last=roomL.slice().sort((a,b)=>b.date.localeCompare(a.date)||a.rate-b.rate)[0];
+        add(last,'Review','Room days above stay',`${roomDays} room / ICU day(s) billed for a stay of ${hrs!=null?hrs.toFixed(1)+' hours ('+allowed+' day(s) of 24 h)':allowed+' calendar day(s)'} — ${ex} day(s) extra`,ex*last.rate);}}
+    // 3. unbundling: a panel test and its own components billed on the same day
+    const PANELS=[['CBC / CBP',/\bCBC\b|\bCBP\b|COMPLETE BLOOD|HA?EMOGRAM/i,/^(HB|HAEMOGLOBIN|HEMOGLOBIN|TLC|DLC|TC\b|DC\b|PLATELET COUNT|TOTAL (WBC|LEUCOCYTE|LEUKOCYTE)|DIFFERENTIAL|RBC COUNT|PCV|HAEMATOCRIT|HEMATOCRIT)/i],
+      ['LFT',/\bLFT\b|LIVER FUNCTION/i,/^(S\.? ?)?(BILIRUBIN|SGOT|SGPT|AST|ALT|ALKALINE PHOSPHATASE|ALP|TOTAL PROTEIN|ALBUMIN|GGT)/i],
+      ['RFT / KFT',/\bRFT\b|\bKFT\b|RENAL FUNCTION|KIDNEY FUNCTION/i,/^(S\.? ?|SERUM |BLOOD )?(UREA|CREATININE|BUN|URIC ACID)/i],
+      ['Electrolytes',/ELECTROLYTE/i,/^(S\.? ?|SERUM )?(SODIUM|POTASSIUM|CHLORIDE)/i],['Lipid profile',/LIPID/i,/^(S\.? ?|SERUM )?(TOTAL CHOLESTEROL|CHOLESTEROL|TRIGLYCERIDE|HDL|LDL|VLDL)/i],
+      ['Thyroid profile',/THYROID PROFILE|\bTFT\b|T3.?T4.?TSH/i,/^(TSH|T3|T4|FT3|FT4)\b/i],['Coagulation profile',/COAGULATION PROFILE/i,/^(PT|APTT|INR|BT|CT)\b/i]];
+    const tests=live.filter(l=>!l.isPharm&&(/Laborator|INVESTIGATION/i.test(l.section)||/^LB\d/.test(l.code||'')));
+    for(const d of [...new Set(tests.map(l=>l.date))]){const dt=tests.filter(l=>l.date===d);
+      for(const [pn,pre,cre] of PANELS){const pan=dt.find(l=>pre.test(l.desc));if(!pan) continue;
+        dt.filter(l=>l!==pan&&!pre.test(l.desc)&&cre.test(l.desc.replace(/^\W+/,''))).forEach(l=>add(l,'Review','Unbundled test',`${l.desc} billed separately on ${d} although ${pan.desc} (${pn}) on the same day already includes it`,l.amount));}}
+    // 4. same test more than once a day (tests that are not normally repeated)
+    const rep={};tests.filter(l=>!/ABG|BLOOD GAS|GRBS|CBG|GLUCO|SUGAR|ELECTROLYTE|SODIUM|POTASSIUM|CULTURE|LACTATE|ACT\b|TROP|CPK|CK.?MB/i.test(l.desc)).forEach(l=>{const k=l.date+'|'+(l.code||norm(l.desc));(rep[k]=rep[k]||[]).push(l);});
+    Object.values(rep).forEach(a=>{const q=a.reduce((s,l)=>s+l.qty,0);if(q>1){const l=a[a.length-1];add(l,'Review','Test repeated same day',`${l.desc} billed ${q} times on ${l.date} — check a second order / sample exists`,(q-1)*l.rate);}});
+    // 5. same service at different rates within the bill (not pharmacy: batches differ)
+    const rt={};live.filter(l=>!l.isPharm&&!l.isConsult&&l.rate>0&&!isRoom(l)).forEach(l=>{const k=(l.code||'')+'|'+norm(l.desc);(rt[k]=rt[k]||[]).push(l);});
+    Object.values(rt).forEach(a=>{const lo=Math.min(...a.map(l=>l.rate));const hi=a.filter(l=>l.rate>lo+0.5);if(hi.length) hi.forEach(l=>add(l,'Review','Rate differs within bill',`${l.desc} billed at ₹${l.rate} here but ₹${lo} elsewhere in the same bill`,(l.rate-lo)*l.qty));});
+    // 6. professional fees: anaesthetist ≤ 35% and assistant surgeon ≤ 20% of the surgeon's fee (common insurer norm)
+    const fee=re=>live.filter(l=>!l.isPharm&&re.test(l.desc));const sg=fee(/SURGEON|SURGERY FEE|OPERATING|PROCEDURE FEE/i).filter(l=>!/ASSIST|ANAES|ANESTH/i.test(l.desc)),an=fee(/ANAESTHE|ANESTHE|ANAESTHESIA|ANESTHESIA/i).filter(l=>!/DRUG|GAS|SEVO|ISO|PROPOFOL|CIRCUIT|MASK/i.test(l.desc)),as=fee(/ASSIST(ANT)? SURG/i);
+    const sum=a=>a.reduce((s,l)=>s+l.amount,0);const S0=sum(sg);
+    if(INS&&S0>0){if(an.length&&sum(an)>0.35*S0+1) add(an[0],'Review','Anaesthetist fee above norm',`Anaesthetist ₹${sum(an).toFixed(2)} is ${(sum(an)/S0*100).toFixed(0)}% of the surgeon's fee ₹${S0.toFixed(2)}; insurers usually allow up to 35%`,sum(an)-0.35*S0);
+      if(as.length&&sum(as)>0.20*S0+1) add(as[0],'Review','Assistant surgeon fee above norm',`Assistant surgeon ₹${sum(as).toFixed(2)} is ${(sum(as)/S0*100).toFixed(0)}% of the surgeon's fee; insurers usually allow up to 20%`,sum(as)-0.20*S0);}
+    // 7. OT / cath-lab charges more often than procedures done that day
+    const ot=live.filter(l=>!l.isPharm&&/O\.?T\.? CHARGE|OPERATION THEATRE|THEATRE CHARGE|CATH ?LAB CHARGE/i.test(l.desc));
+    for(const d of [...new Set(ot.map(l=>l.date))]){const q=ot.filter(l=>l.date===d).reduce((s,l)=>s+l.qty,0);const np=live.filter(l=>l.date===d&&l.isProc&&!PKG_INC_HARD.test(l.desc)).length;
+      if(np&&q>np){const l=ot.filter(x=>x.date===d).pop();add(l,'Review','OT charge above procedures',`${q} OT / cath-lab charge(s) on ${d} for ${np} procedure(s)`,(q-np)*l.rate);}}
+    // 8. room charged on the discharge day when the patient left before noon
+    if(t1&&dod){const h1=new Date(t1).getUTCHours();if(h1<12){const rd=roomL.filter(l=>l.date===dod);if(rd.length&&roomDays>1) rd.forEach(l=>add(l,'Review','Room on discharge day',`Discharged at ${hd.dodT.t} ${hd.dodT.ap||''} on ${dod}; room / ICU is usually not charged for a discharge before noon`,l.amount));}}
+  }
+  // ---- implants & stents: eligible value = ceiling price + GST, or the billed rate, whichever is less ----
+  const implantRows=[];
+  {const gst=opt.implantGST!=null&&opt.implantGST!==''?+opt.implantGST:5;const ctx=A.filter(l=>l.isProc).map(l=>l.desc).join(' ')+' '+((after.head&&after.head.procedure)||'');
+    A.filter(l=>!l.isReturn&&l.qty>0&&!l.isProc&&!l.isConsult&&!/Procedure|Package|Professional|Surgery|Ward|Laborator|INVESTIGATION/i.test(l.section)&&(IMPLANT_RE.test(l.desc)||/IMPLANT/i.test(l.section)||/(KNEE|TKR).*(FEMORAL|TIBIA|PATELLA|INSERT)|(FEMORAL|TIBIA)L? (COMPONENT|TRAY)|PATELLA(R)? (COMPONENT|BUTTON)/i.test(l.desc))).forEach(l=>{const m=implantCeil(l.desc,ctx,opt.implantCeil);
+      const elig=m?Math.round(m.c*(1+gst/100)*100)/100:null;const per=elig!=null?Math.min(l.rate,elig):l.rate;const ex=elig!=null&&l.rate>elig+0.5?(l.rate-elig)*l.qty:0;
+      implantRows.push({line:l,date:l.date,desc:l.desc,qty:l.qty,rate:l.rate,amount:l.amount,type:m?m.n:'No national ceiling — invoice / CGHS rate applies',ceil:m?m.c:null,gst,elig,eligAmt:Math.round(per*l.qty*100)/100,excess:Math.round(ex*100)/100,guess:!!(m&&m.guess)});
+      if(ex>0) add(l,'Disallow','Implant above ceiling — patient payable',`${l.desc}: billed ₹${l.rate.toFixed(2)} per unit; eligible ${m.n} ceiling ₹${m.c.toLocaleString('en-IN')} + ${gst}% GST = ₹${elig.toLocaleString('en-IN')}. Excess ₹${ex.toFixed(2)} is PATIENT PAYABLE (not payable by ${INS?'the insurer':'CGHS / the organisation'})${m.guess?' — stent type not stated, DES ceiling used; check the sticker':''}`,ex,{np:{k:'NME',item:'Implant above ceiling price'},patientPay:true});
+      else if(!m) add(l,'Review','Implant: check invoice',`${l.desc}: no national ceiling price — pay the purchase invoice${INS?' / insurer tariff':' / CGHS ceiling'}, whichever is less; match the invoice and sticker`,0);});}
   // per-day duplicates
   const perDay={};
   for(const l of A){ if(l.isReturn||l.isPharm||l.isConsult) continue;
@@ -613,7 +689,7 @@ function runAudit(RATES,before,after,opt){
     }
   }
   // per-line deduction = max applied finding
-  return {findings,compare,visits,icuDates:[...icuDates],nonPay,procs,packages};
+  return {findings,compare,visits,icuDates:[...icuDates],nonPay,procs,packages,implants:implantRows};
 }
 function totals(after,findings){
   // each line's deduction counts once: grouped findings share by amount; otherwise the largest ticked finding wins
@@ -642,7 +718,7 @@ function insTotals(T,opt){
   const ap=+opt.insApproved||0;if(ap&&ins>ap){caps.push(['Above final approval',ins-ap]);ins=ap;}
   return {adm,subCut:adm-sub,ded,cp,caps,insurer:ins,patient:T.net-ins};
 }
-if(typeof module!=='undefined') module.exports={insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
+if(typeof module!=='undefined') module.exports={IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
 
 // ===== Docket audit =====
 const DOC_TYPES=[
@@ -1058,7 +1134,7 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m)
 setMode(MODE);
 $('run').onclick=()=>{S.procOrder={};S.procCode={};run();};
 
-function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
+function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,implantGST:IMPL.gst,implantCeil:IMPL.c,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
 function run(){
   // fresh copies so per-run annotations reset
   const clone=b=>b?{head:b.head,items:b.items.map(l=>Object.assign({},l,{cghs:undefined,suggest:undefined,base:undefined,isProc:undefined,order:undefined,pkgDays:undefined}))}:null;
@@ -1072,7 +1148,7 @@ function run(){
   S.res=Object.assign(res,{before,after,o,dk:res.dk||null});
   $('results').style.display='block';render();
 }
-const TABS=[['sum','Summary'],['find','Findings'],['docket','Docket audit'],['visits','Consultation visits / day'],['np','Non-payable list'],['cmp','Before vs After'],['proc','Procedures'],['lines','Converted bill lines'],['check','Audit checklist'],['report','Audit report'],['raw','Extracted text']];
+const TABS=[['sum','Summary'],['find','Findings'],['docket','Docket audit'],['visits','Consultation visits / day'],['np','Non-payable list'],['cmp','Before vs After'],['proc','Procedures'],['impl','Implants & stents'],['lines','Converted bill lines'],['check','Audit checklist'],['report','Audit report'],['raw','Extracted text']];
 let curTab='sum';
 function render(){
   const R=S.res,T=totals(R.after,R.findings);R.T=T;
@@ -1084,7 +1160,7 @@ function render(){
     ['Bill to insurer',inr(T.billTotal),''],
     ...(T.disc?[['Discount in bill',inr(T.disc),'']]:[]),
     ['Insurer deductions ('+R.findings.filter(f=>f.apply).length+' findings)',inr(T.ded-T.procDed+T.procEff),'red'],
-    ['IRDAI List I — collect from patient',inr(T.nme),'red'],
+    ['Collect from patient (List I + implant above ceiling)',inr(T.nme),'red'],
     ['Subsumed items (List II–IV)',inr(T.inc),'red'],
     ...(R.IT.cp?[['Co-pay '+R.o.insCopay+'%',inr(R.IT.cp),'red']]:[]),
     ...(T.addAmt?[['Consultations short-billed — add','+ '+inr(T.addAmt),'grn']]:[]),
@@ -1095,7 +1171,7 @@ function render(){
     ['Discount given in bill',inr(T.disc),''],
     ['Net claimed (organisation due)',inr(T.net),''],
     [`Audit deductions (${nDis} findings)`,inr(T.ded-T.procDed+T.procEff),'red'],
-    ['Non-payable — collect from patient (NME)',inr(T.nme),'red'],
+    ['Collect from patient (NME + implant above ceiling)',inr(T.nme),'red'],
     ...(T.addAmt?[['Consultations short-billed — add','+ '+inr(T.addAmt),'grn']]:[]),
     ...(R.packages&&R.packages.length?[[R.o.strictPackage?'Package-period items deducted':'Package-period items (review)',inr(R.findings.filter(f=>f.pkg).reduce((s,f)=>s+f.deduct,0)),R.o.strictPackage?'red':'']]:[]),
     ['Audited admissible amount',inr(T.audited),'grn']]).map(([l,v,c])=>`<div class="kpi ${c}"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
@@ -1103,7 +1179,7 @@ function render(){
   $('tabs').innerHTML=TABS.map(([k,l])=>`<div class="tab ${k===curTab?'on':''}" data-k="${k}">${R.o.mode==='ins'&&INSL[k]?INSL[k]:l}</div>`).join('');
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{curTab=t.dataset.k;render();});
   $('panes').innerHTML=TABS.map(([k])=>`<div class="pane ${k===curTab?'on':''}" id="p-${k}"></div>`).join('');
-  ({report:pReport,docket:pDocket,np:pNp,sum:pSum,find:pFind,visits:pVisits,cmp:pCmp,proc:pProc,lines:pLines,check:pCheck,raw:pRaw})[curTab]();
+  ({report:pReport,docket:pDocket,np:pNp,sum:pSum,find:pFind,visits:pVisits,cmp:pCmp,proc:pProc,impl:pImpl,lines:pLines,check:pCheck,raw:pRaw})[curTab]();
 }
 const pill=s=>`<span class="pill ${s==='Under-billed'?'p-ok':s==='Disallow'?'p-dis':s==='Review'?'p-rev':s==='OK'?'p-ok':'p-inf'}">${s}</span>`;
 function pSum(){
@@ -1194,6 +1270,21 @@ function pCmp(){
   <table><tr><th>Date</th><th>Item</th><th>Code before → after</th><th class="n">Qty before</th><th class="n">Amt before</th><th class="n">Qty after</th><th class="n">Amt after</th><th class="n">Difference</th><th>Status</th></tr>
   ${rows.map(r=>`<tr><td>${fmtD(r.date)}</td><td>${esc(r.desc)}</td><td>${esc(r.bCode)} → ${esc(r.code)}</td><td class="n">${r.bQty}</td><td class="n">${inr(r.bAmt)}</td><td class="n">${r.aQty}</td><td class="n">${inr(r.aAmt)}</td><td class="n" style="color:${r.aAmt-r.bAmt>0.5?'var(--red)':'inherit'}">${inr(r.aAmt-r.bAmt)}</td><td>${st(r.status)}</td></tr>`).join('')}</table>`;
   $('cmpf').value=f;$('cmpf').onchange=pCmp;
+}
+let IMPL={gst:5,c:{}};try{const v=JSON.parse(localStorage.getItem('implCeil')||'null');if(v) IMPL=v;}catch(e){}
+function pImpl(){
+  const R=S.res,rows=R.implants||[];const tot=k=>rows.reduce((s,r)=>s+(r[k]||0),0);
+  $('p-impl').innerHTML=`<div class="note">Every stent and implant on the bill, checked against the national ceiling price (NPPA) plus GST. <b>Eligible value = ceiling + GST, or the billed rate, whichever is less.</b> Anything billed above it is <b>patient payable</b>: it is taken off the claim and shown under "collect from patient". Implants with no national ceiling (coils, valves, plates, IOLs, pacemakers…) are paid at the purchase invoice${R.o.mode==='ins'?' / insurer tariff':' / CGHS ceiling'}, whichever is less — match them with the invoice and sticker in the docket.</div>
+  ${rows.length?`<div class="kpis" style="margin:8px 0 12px"><div class="kpi"><div class="l">Implants billed</div><div class="v">${inr(tot('amount'))}</div></div><div class="kpi grn"><div class="l">Eligible value</div><div class="v">${inr(tot('eligAmt'))}</div></div><div class="kpi ${tot('excess')?'red':'grn'}"><div class="l">Patient payable (above ceiling)</div><div class="v">${inr(tot('excess'))}</div></div></div>
+  <table><tr><th>Date</th><th>Item billed</th><th>Ceiling category</th><th class="n">Qty</th><th class="n">Billed rate</th><th class="n">Ceiling (ex GST)</th><th class="n">Eligible / unit (with GST)</th><th class="n">Eligible amount</th><th class="n">Patient payable</th></tr>
+  ${rows.map(r=>`<tr><td>${fmtD(r.date)}</td><td>${esc(r.desc)}</td><td>${esc(r.type)}${r.guess?' <span class="pill p-rev">type not stated — DES used</span>':''}</td><td class="n">${r.qty}</td><td class="n">${inr(r.rate)}</td><td class="n">${r.ceil!=null?inr(r.ceil):'—'}</td><td class="n">${r.elig!=null?inr(r.elig):'invoice'}</td><td class="n">${inr(r.eligAmt)}</td><td class="n">${r.excess?'<b style="color:var(--red)">'+inr(r.excess)+'</b>':''}</td></tr>`).join('')}</table>`:'<p class="muted">No stents or implants found on this bill.</p>'}
+  <details style="margin-top:14px"><summary><b>Ceiling price table</b> — edit when NPPA revises prices (saved in this browser)</summary>
+  <p class="muted">Coronary stents: NPPA, w.e.f. 01.04.2026. Knee implants: NPPA ceiling (2017 + 10% allowed), extended to 15.01.2027. Prices exclude GST.</p>
+  <label>GST % on implants <input type="number" id="im-gst" value="${IMPL.gst}" step="0.5" style="width:80px"></label>
+  <table style="margin-top:8px"><tr><th>Category</th><th class="n">Ceiling ₹ (ex GST)</th></tr>${IMPLANT_CEIL.map(r=>`<tr><td>${esc(r.n)}</td><td class="n"><input type="number" data-ic="${r.k}" value="${IMPL.c[r.k]!=null&&IMPL.c[r.k]!==''?IMPL.c[r.k]:r.c}" step="0.01" style="width:120px;text-align:right"></td></tr>`).join('')}</table>
+  <button type="button" id="im-save" style="margin-top:8px">Save & re-audit</button> <button type="button" class="sec" id="im-reset">Reset to NPPA defaults</button></details>`;
+  $('im-save').onclick=()=>{IMPL.gst=+$('im-gst').value||0;document.querySelectorAll('[data-ic]').forEach(e=>{const d=IMPLANT_CEIL.find(r=>r.k===e.dataset.ic);IMPL.c[e.dataset.ic]=+e.value===d.c?'':+e.value;});try{localStorage.setItem('implCeil',JSON.stringify(IMPL));}catch(e){}curTab='impl';run();};
+  $('im-reset').onclick=()=>{IMPL={gst:5,c:{}};try{localStorage.removeItem('implCeil');}catch(e){}curTab='impl';run();};
 }
 function pProcIns(){
   const R=S.res,o=R.o,procs=(R.procs||[]);const tot=procs.reduce((s,l)=>s+l.amount,0);
