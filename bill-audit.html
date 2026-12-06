@@ -60,9 +60,10 @@ pre.raw{max-height:340px;overflow:auto;background:#f6f8fa;padding:10px;font-size
  <div class="card"><div class="step">3</div>
   <div class="drop" id="d-after"><b id="t-after">After-conversion bill (PDF)</b><span class="st" id="s-after">IP detailed corporate bill with CGHS codes</span></div></div>
  <div class="card"><div class="step">4</div>
-  <div class="drop" id="d-docket"><b>Claim docket (PDF)</b><span class="st" id="s-docket">Optional — the full file sent for claim: summary, letters, reports, pharmacy bills, invoices</span></div></div>
+  <div class="drop" id="d-docket"><b>Claim docket — folder or files</b><span class="st" id="s-docket">Optional — drop the docket folder, or choose it (PDFs and JPG / PNG scans)</span>
+  <div style="display:flex;gap:6px;justify-content:center;margin-top:6px"><button type="button" id="b-folder" style="padding:5px 10px">Folder</button><button type="button" class="sec" id="b-files" style="padding:5px 10px">Files</button></div></div></div>
 </div>
-<input type="file" id="f" accept="application/pdf" hidden>
+<input type="file" id="f" accept="application/pdf" hidden><input type="file" id="fd" webkitdirectory directory multiple hidden><input type="file" id="ff" accept="application/pdf,image/*" multiple hidden>
 <div class="card settings">
  <label class="cg">Tariff<select id="o-scheme"><option value="CGHS">CGHS</option><option value="EHS">EHS</option></select></label>
  <label class="cg">City tier<select id="o-tier"><option value="I">Tier I (X)</option><option value="II" selected>Tier II (Y) — Visakhapatnam</option><option value="III">Tier III (Z)</option></select></label>
@@ -672,14 +673,16 @@ function docketAudit(pages,after,before,res,opt){
   const out={pages:[],types:{},missing:[],checks:[],findings:[],scanned:[],approved:0};
   for(const p of pages){
     const t=p.text||'';if(t.replace(/\s/g,'').length<40){out.scanned.push(p.n);const ov0=opt.override&&opt.override[p.n];const d0=ov0&&ov0!=='none'?DOC_TYPES.find(d=>d.k===ov0):null;
-      if(d0)(out.types[d0.k]=out.types[d0.k]||[]).push(p.n);out.pages.push({n:p.n,types:d0?[d0.n]:['(scanned — no text)'],keys:d0?[d0.k]:[],first:'',ov:!!ov0});continue;}
+      const hk=!d0&&opt.hints&&opt.hints[p.n]?DOC_TYPES.find(d=>d.k===opt.hints[p.n]):null;const dd=d0||hk;
+      if(dd)(out.types[dd.k]=out.types[dd.k]||[]).push(p.n);out.pages.push({n:p.n,types:dd?[dd.n+(hk?' (from file name)':'')]:['(scanned — no text)'],keys:dd?[dd.k]:[],first:'',ov:!!ov0,file:p.file,fp:p.fp});continue;}
     const billRows=(t.match(/\d+(\.\d+)?\s?\*\s?-?[\d,]+\.\d{2}/g)||[]).length;
     let hits=DOC_TYPES.filter(d=>d.re.test(t)&&(!d.need||d.need.test(t)));
     if(billRows>=3) hits=[DOC_TYPES.find(d=>d.k==='bill')];
+    if(!hits.length&&opt.hints&&opt.hints[p.n]){const hd=DOC_TYPES.find(d=>d.k===opt.hints[p.n]);if(hd) hits=[hd];}
     const ov=opt.override&&opt.override[p.n];
     if(ov) hits=ov==='none'?[]:[DOC_TYPES.find(d=>d.k===ov)].filter(Boolean);
     hits.forEach(d=>(out.types[d.k]=out.types[d.k]||[]).push(p.n));
-    out.pages.push({n:p.n,types:hits.map(d=>d.n),keys:hits.map(d=>d.k),first:(p.lines||[]).find(x=>x&&x.length>8)||'',ov:!!ov});
+    out.pages.push({n:p.n,types:hits.map(d=>d.n),keys:hits.map(d=>d.k),first:(p.lines||[]).find(x=>x&&x.length>8)||'',ov:!!ov,file:p.file,fp:p.fp});
   }
   const all=pages.map(p=>p.text||'').join('\n');const has=k=>(out.types[k]||[]).length>0;
   const procs=A.filter(l=>l.isProc&&!l.isReturn);
@@ -799,6 +802,65 @@ const OCR={on:true,worker:null,failed:'',
     return (data.text||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
   }
 };
+OCR.image=async function(file){
+  const w=await this.load();
+  const bmp=await createImageBitmap(file);const sc=Math.min(1,2600/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  const {data}=await w.recognize(c);
+  return (data.text||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+};
+// ===== Docket reader: a folder or several files (PDFs and images) read as one docket =====
+const DOCK={ocrMsg:'',
+  okFile:f=>/\.(pdf|jpe?g|png|webp|bmp|gif)$/i.test(f.name),
+  async textLines(pg){
+    const tc=await pg.getTextContent();
+    const it=tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],w:i.width}));
+    it.sort((a,b)=>b.y-a.y||a.x-b.x);const rows=[];
+    for(const i of it){const r=rows.find(r=>Math.abs(r.y-i.y)<3);if(r)r.a.push(i);else rows.push({y:i.y,a:[i]});}
+    rows.sort((a,b)=>b.y-a.y);const pl=[];
+    for(const r of rows){r.a.sort((a,b)=>a.x-b.x);let s='',end=null;for(const i of r.a){if(end!==null&&i.x-end>1)s+=' ';s+=i.s;end=i.x+i.w;}pl.push(s.replace(/\s+/g,' ').trim());}
+    return pl;
+  },
+  async readFiles(list,onProg){
+    const files=[...list].filter(DOCK.okFile).sort((a,b)=>(a.webkitRelativePath||a.name).localeCompare(b.webkitRelativePath||b.name,undefined,{numeric:true,sensitivity:'base'}));
+    if(!files.length) throw new Error('no PDF or image files found');
+    const lib=await window.__pdfReady;const pages=[],lines=[],src={};let n=0;this.ocrMsg='';
+    const short=pl=>pl.join('').replace(/\s/g,'').length<40;
+    for(const f of files){
+      const path=f.webkitRelativePath||f.name;
+      if(/\.pdf$/i.test(f.name)){
+        const pdf=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false}).promise;src[path]=pdf;
+        for(let p=1;p<=pdf.numPages;p++){n++;const pg=await pdf.getPage(p);let pl=await DOCK.textLines(pg),ocr=false;
+          if(OCR.on&&short(pl)){try{onProg&&onProg(n,path,'ocr');pl=await OCR.page(pg);ocr=true;}catch(e){this.ocrMsg=e.message;}}
+          pl.forEach(t=>lines.push(t));pages.push({n,lines:pl,text:pl.join('\n'),ocr,file:path,fp:p,kind:'pdf'});onProg&&onProg(n,path);}
+      }else{
+        n++;let pl=[],ocr=false;src[path]=f;
+        if(OCR.on){try{onProg&&onProg(n,path,'ocr');pl=await OCR.image(f);ocr=true;}catch(e){this.ocrMsg=e.message;}}
+        pl.forEach(t=>lines.push(t));pages.push({n,lines:pl,text:pl.join('\n'),ocr,file:path,fp:1,kind:'img'});onProg&&onProg(n,path);
+      }
+    }
+    const top=(files[0].webkitRelativePath||'').split('/')[0];
+    return {pages,lines,src,files:files.length,name:files.length===1?files[0].name:`${top||'Docket'} (${files.length} files)`};
+  },
+  // document type from the file or folder name, used when the page text does not say
+  HINTS:[['death',/DEATH/],['summary',/DISCHARGE|SUMMARY|\bDS\b/],['approval',/APPROV|PRE ?AUTH|AUTHORI[SZ]ATION|CASHLESS|ENHANCE/],['referral',/REFERRAL|CREDIT|PERMISSION|LETTER/],['emergency',/EMERGENCY|RULE ?10/],
+    ['claim',/CLAIM/],['id',/AADH?AA?R|\bID\b|CARD|PAN|VOTER|KYC/],['implant',/INVOICE|STICKER|IMPLANT|STENT|COIL/],['pharmacy',/PHARMACY|MEDICINE|DRUG|POUCH/],['bill',/BILL|INVOICE/],
+    ['otnote',/\bOT\b|OPERATI|PROCEDURE NOTE|ANAESTH|ANESTH/],['consent',/CONSENT/],['ecg',/\bECG\b|\bEKG\b/],['radiology',/X ?RAY|\bCT\b|MRI|USG|ULTRASOUND|ECHO|DOPPLER|SCAN|RADIO/],['lab',/LAB|REPORT|CBP|CBC|BLOOD|URINE|CULTURE|BIOCHEM|PATHOLOG/],['casesheet',/CASE ?SHEET|PROGRESS|NURSING|CHART/]],
+  hints(pages){const h={};for(const p of pages){const nm=String(p.file||'').toUpperCase().replace(/\.[A-Z0-9]+$/,'').replace(/[_\-.\/\\]+/g,' ');const m=DOCK.HINTS.find(([k,re])=>re.test(nm));if(m) h[p.n]=m[0];}return h;},
+  async render(page,src,canvas,width){
+    const s=src[page.file];if(!s) return;
+    if(page.kind==='pdf'){const pg=await s.getPage(page.fp);const v=pg.getViewport({scale:1});const vp=pg.getViewport({scale:width/v.width});canvas.width=vp.width;canvas.height=vp.height;await pg.render({canvasContext:canvas.getContext('2d'),viewport:vp}).promise;}
+    else{const bmp=await createImageBitmap(s);const sc=width/bmp.width;canvas.width=width;canvas.height=Math.round(bmp.height*sc);canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);}
+  },
+  // files from a dropped folder (or files)
+  async fromDrop(dt){
+    const out=[];const items=[...(dt.items||[])].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+    if(!items.length) return [...dt.files];
+    const walk=async(ent,path)=>{if(ent.isFile){const f=await new Promise((ok,no)=>ent.file(ok,no));try{Object.defineProperty(f,'webkitRelativePath',{value:path+f.name});}catch(e){}out.push(f);}
+      else if(ent.isDirectory){const rd=ent.createReader();let batch;do{batch=await new Promise((ok,no)=>rd.readEntries(ok,no));for(const e of batch) await walk(e,path+ent.name+'/');}while(batch.length);}};
+    for(const e of items) await walk(e,'');return out;
+  }
+};
 
 async function pdfLines(file,onProg){
   const lib=await window.__pdfReady;
@@ -833,7 +895,24 @@ function parseRateList(lines){
 }
 // ---- upload wiring
 let target=null;
-for(const k of ['mou','before','after','docket']){
+{const d=$('d-docket');
+  d.onclick=e=>{if(e.target.tagName==='BUTTON') return;$('fd').value='';$('fd').click();};
+  $('b-folder').onclick=e=>{e.stopPropagation();$('fd').value='';$('fd').click();};
+  $('b-files').onclick=e=>{e.stopPropagation();$('ff').value='';$('ff').click();};
+  $('fd').onchange=e=>{if(e.target.files.length) loadDocket(e.target.files);};
+  $('ff').onchange=e=>{if(e.target.files.length) loadDocket(e.target.files);};
+  d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');
+  d.ondrop=async e=>{e.preventDefault();e.stopPropagation();d.classList.remove('over');const fs=await DOCK.fromDrop(e.dataTransfer);if(fs.length) loadDocket(fs);};}
+async function loadDocket(list){
+  const st=$('s-docket');st.textContent='Reading docket …';
+  try{const r=await DOCK.readFiles(list,(n,path,o)=>{st.textContent=o?`Reading scanned page ${n} — ${path} (OCR)…`:`Reading page ${n} — ${path}`;});
+    S.docketLines=r.lines;S.docketPages=r.pages;S.docketName=r.name;S.docketHints=DOCK.hints(r.pages);
+    const sc=r.pages.filter(p=>p.text.replace(/\s/g,'').length<40).length,no=r.pages.filter(p=>p.ocr).length;
+    st.textContent=`${r.name}: ${r.files} file(s), ${r.pages.length} pages`+(no?` · ${no} read by OCR`:'')+(sc?` — ${sc} page(s) without text`:'');
+    $('d-docket').classList.add('ok');if(S.res) run();
+  }catch(err){console.error(err);st.textContent='Could not read the docket: '+(err&&err.message||err);}
+}
+for(const k of ['mou','before','after']){
   const d=$('d-'+k);
   d.onclick=()=>{target=k;$('f').value='';$('f').click();};
   d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');
@@ -888,7 +967,7 @@ function run(){
   const o=opts();
   // default procedure order: highest rate first per date
   const res=runAudit(o.mode==='ins'?(S.tariff||{}):RATES,before,after,o);
-  if(S.docketPages){const dk=docketAudit(S.docketPages,after,before,res,o);let id=5000;dk.findings.forEach(f=>{f.id=++id;f.deduct=Math.round((f.deduct||0)*100)/100;res.findings.push(f);});res.dk=dk;
+  if(S.docketPages){const dk=docketAudit(S.docketPages,after,before,res,Object.assign({},o,{hints:S.docketHints||{}}));let id=5000;dk.findings.forEach(f=>{f.id=++id;f.deduct=Math.round((f.deduct||0)*100)/100;res.findings.push(f);});res.dk=dk;
     if(o.mode==='ins'&&!o.insApproved&&dk.approved){o.insApproved=dk.approved;o.apprFromDocket=true;}}
   const prev=S.res;if(prev){const key=f=>f.line.idx+'|'+f.rule;const m=new Map(prev.findings.map(f=>[key(f),f.apply]));res.findings.forEach(f=>{if(m.has(key(f))) f.apply=m.get(key(f));});}
   S.res=Object.assign(res,{before,after,o,dk:res.dk||null});
@@ -1124,7 +1203,7 @@ function pDocket(){
   <div class="kpis" style="margin:8px 0 12px"><div class="kpi ${dk.missing.length?'red':'grn'}"><div class="l">Missing documents</div><div class="v">${dk.missing.length}</div></div><div class="kpi"><div class="l">Checks passed</div><div class="v">${ok} / ${dk.checks.length}</div></div><div class="kpi ${dk.findings.length?'red':''}"><div class="l">Docket findings</div><div class="v">${dk.findings.length}</div></div></div>
   <table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>${dk.checks.map(c=>`<tr><td>${esc(c.what)}</td><td>${st(c.status)}</td><td>${esc(c.detail)}</td></tr>`).join('')}</table>
   <h3 style="font-size:15px;margin:18px 0 6px">Page map</h3>
-  <table><tr><th class="n">Page</th><th>Document found</th><th>First line</th></tr>${dk.pages.map(p=>`<tr><td class="n">${p.n}</td><td>${esc(p.types.join(', ')||'—')}</td><td class="muted">${esc(p.first.slice(0,110))}</td></tr>`).join('')}</table>
+  <table><tr><th class="n">Page</th><th>File</th><th>Document found</th><th>First line</th></tr>${dk.pages.map(p=>`<tr><td class="n">${p.n}</td><td class="muted">${esc((p.file||'').split('/').pop())}${p.fp>1?' · p'+p.fp:''}</td><td>${esc(p.types.join(', ')||'—')}</td><td class="muted">${esc(p.first.slice(0,110))}</td></tr>`).join('')}</table>
   <p class="muted">Docket findings (missing reports, pharmacy bills, invoices) are also listed in Findings, unticked. Tick them to deduct.</p>`;
 }
 function pReport(){
