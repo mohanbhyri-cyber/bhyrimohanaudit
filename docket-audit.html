@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796579901";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796580332";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -197,6 +197,10 @@ const IMPLANT_RE=/COIL\b|MICROCOIL|SPIRALE|STENT|IMPLANT|VALVE|\bMESH\b|\bIOL\b|
 const IMPLANT_CEIL=[
  {k:'des',n:'Coronary stent — drug eluting (DES / BVS)',c:39186.03,re:/DRUG.?ELUTING|\bDES\b|EVEROLIMUS|ZOTAROLIMUS|SIROLIMUS|BIOLIMUS|NOVOLIMUS|AMPHILIMUS|\bBVS\b|BIORESORB|BIODEGRAD|SCAFFOLD|XIENCE|RESOLUTE|ONYX|SYNERGY|PROMUS|ULTIMASTER|SUPRAFLEX|YUKON|BIOMIME|ORSIRO|FIREHAWK|METAFOR|ABLUMINUS|CRONUS|NEXGEN|TETRILIMUS/i,stent:true},
  {k:'bms',n:'Coronary stent — bare metal (BMS)',c:10762.15,re:/BARE.?METAL|\bBMS\b/i,stent:true},
+ {k:'tavi',n:'TAVI / TAVR valve — CGHS CP022 (implant only)',c:1284000,noGST:true,cghs:true,dev:true,re:/\bTAVI\b|\bTAVR\b|TRANSCATHETER AORTIC|EVOLUT|SAPIEN|MYVAL|NAVITOR|ACURATE|PORTICO|HYDRA/i},
+ {k:'ivus',n:'IVUS catheter — CGHS CP023',c:55000,cghs:true,dev:true,re:/\bIVUS\b|INTRAVASCULAR ULTRASOUND/i},
+ {k:'ffr',n:'FFR catheter / pressure wire — CGHS CP024',c:33000,cghs:true,dev:true,re:/\bFFR\b|FRACTIONAL FLOW|PRESSURE ?WIRE/i},
+ {k:'gvalve',n:'Glaucoma valve (Ahmed) — CGHS OP077, per eye',c:15000,noGST:true,cghs:true,dev:true,re:/AHMED|GLAUCOMA (DRAINAGE )?VALVE|BAERVELDT|AADI/i},
  {k:'kset_rev',n:'TKR implant set — revision (femoral + tibial + insert + patella)',c:125345,set:true,re:/REVISION/i,knee:true},
  {k:'kset_ti',n:'TKR implant set — primary, titanium / oxidised zirconium (femoral + tibial + insert + patella)',c:84326,set:true,re:/TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM|\bOXZR\b/i,knee:true},
  {k:'kset_hf',n:'TKR implant set — primary, high-flex (femoral + CoCr tibial + insert + patella)',c:62139,set:true,re:/HI.?FLEX|HIGH.?FLEX/i,knee:true},
@@ -216,7 +220,8 @@ const IMPLANT_CEIL=[
 ];
 const NOT_CORONARY=/\bDJ\b|DOUBLE ?J|URETER|BILIARY|PANCREA|OESOPH|ESOPHAG|COLONIC|ENTERAL|DUODEN|TRACHE|BRONCH|PERIPHERAL|CAROTID|RENAL ARTERY|ILIAC|FEMORAL ARTERY|POPLITEAL|INTRACRANIAL|FLOW DIVERTER|AORTIC|COVERED|SFA\b|BTK\b|VENOUS|LACRIMAL|ISTENT/i;
 function implantCeil(desc,ctx,over){
-  const D=String(desc||'').toUpperCase();const T=IMPLANT_CEIL.map(r=>Object.assign({},r,over&&over[r.k]!=null&&over[r.k]!==''?{c:+over[r.k]}:{}));
+  const D=String(desc||'').toUpperCase();const T0=IMPLANT_CEIL.map(r=>Object.assign({},r,over&&over[r.k]!=null&&over[r.k]!==''?{c:+over[r.k]}:{}));const T=T0;
+  {const d=T.find(r=>r.dev&&r.re.test(D));if(d) return d;}
   if(/STENT|SCAFFOLD|\bBVS\b/.test(D)&&!NOT_CORONARY.test(D)){const m=T.find(r=>r.stent&&r.re.test(D));if(m) return m;
     if(/CORONARY|PTCA|\bPCI\b|\bDES\b/.test(D+' '+ctx)) return Object.assign({},T.find(r=>r.k==='des'),{guess:true});return null;}
   const kneeCtx=/KNEE|\bTKR\b|\bTKA\b|ARTHROPLASTY/.test(D+' '+ctx);
@@ -225,6 +230,13 @@ function implantCeil(desc,ctx,over){
     if(/(KNEE|\bTKR\b|\bTKA\b).*(IMPLANT|SET|SYSTEM|PROSTHES|KIT|JOINT)|(IMPLANT|PROSTHES).*(KNEE|\bTKR\b)/.test(D)) {const m=T.find(r=>r.set&&r.re.test(D));return Object.assign({},m,{set:true,guess:m.k==='kset'&&!/COBALT|COCR|CO.?CR|CHROM/.test(D)});}}
   return null;
 }
+// ----- NPPA medicine ceiling prices (loaded by the user from the NPPA list) -----
+function drugStr(t){const m=String(t).toUpperCase().replace(/(\d),(\d)/g,'$1$2').match(/(\d+(?:\.\d+)?)\s*(MG|GM|G|MCG|µG|IU|I\.U\.|LAKH IU|ML|%)(?![A-Z])/);if(!m) return null;let v=+m[1],u=m[2];
+  if(u==='G'||u==='GM'){v*=1000;u='MG';}else if(u==='MCG'||u==='µG'){v/=1000;u='MG';}else if(/IU/.test(u)) u='IU';return u+':'+(Math.round(v*1000)/1000);}
+function drugForm(t){const T=String(t).toUpperCase();return /\bTAB|TABLET/.test(T)?'TAB':/\bCAP|CAPSULE/.test(T)?'CAP':/\bINJ|INJECTION|INFUSION|\bVIAL|\bAMP|POWDER FOR/.test(T)?'INJ':/SYP|SYRUP|SUSP|ORAL LIQUID|SOLUTION|DROPS/.test(T)?'LIQ':/CREAM|OINT|GEL|LOTION/.test(T)?'TOP':'';}
+function drugKey(name){const w=String(name).toUpperCase().replace(/\(.*?\)/g,' ').split(/[^A-Z]+/).filter(x=>x.length>=4&&!/^(TABLET|TABLETS|CAPSULE|CAPSULES|INJECTION|POWDER|ORAL|LIQUID|SOLUTION|SODIUM|HYDROCHLORIDE|POTASSIUM|ACID|DISPERSIBLE|RELEASE|MODIFIED|EXTENDED|SUSTAINED|PREFILLED|SYRINGE|EACH|PACK|WITH|FOR|AND|SUSPENSION|DROPS|CREAM|OINTMENT|INFUSION|CONTAINING)$/.test(x));return w.slice(0,2);}
+function drugCeilMatch(desc,list){if(!list||!list.length) return null;const D=String(desc).toUpperCase();const f=drugForm(D),st=drugStr(D);if(!f||!st) return null;
+  let best=null;for(const e of list){if(!e.k||!e.k.length||e.f!==f||e.s!==st||/\bML\b|\bGM?\b|\b(10|100) ?(G|GM|ML)\b/i.test(e.u||'')) continue;if(!e.k.every(w=>D.includes(w))) continue;if(!best||e.k.length>best.k.length) best=e;}return best;}
 const PKG_INC_HARD=/ANAESTH|ANESTH|O\.?T\.? CHARGE|OPERATION THEATRE|THEATRE CHARGE|SURGEON|ASSISTANT SURG|CATH ?LAB|PROCEDURE ROOM|RECOVERY ROOM|PRE.?ANAES|\bPAC\b|SCRUB|DRAPE|OT CONSUM|PROCEDURE CHARGE|PROFESSIONAL CHARGE|PHYSICIAN FEE/i;
 const addDays=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
 
@@ -608,15 +620,20 @@ function runAudit(RATES,before,after,opt){
   if(!INS) for(const p of packages){ if(!/Procedure|Cardio|Interven|Radiolog|Gastro|Neuro|Vascular/i.test((p.spec&&p.spec.n||'')+' '+(p.base&&p.base.cat||'')+' '+p.desc)) continue;
     A.filter(l=>!l.isReturn&&!l.isProc&&l.amount>0&&l.date>=p.date&&l.date<=p.pkgEnd&&CATH_CONS.test(l.desc)&&!DEB.test(l.desc)&&!/FOLEY|URINARY|SUCTION|FEEDING|RYLE|CENTRAL|CVC|IV CANNULA|EPIDURAL/i.test(l.desc))
       .forEach(l=>add(l,'Disallow','Included in package (MOU §4)',`${l.desc}: guidewires, catheters, balloons and other cath-lab consumables are deemed inclusive in the package rate of ${p.desc} (CGHS MOU — Implants and Consumables). Only a drug-eluting balloon used in lieu of a stent is payable separately.`,l.amount,{np:{k:'INC',item:'Cath-lab consumable inside package'}}));}
+  // ---- medicines above the NPPA ceiling price (needs the NPPA list loaded on the page) ----
+  if(opt.drugCeil&&opt.drugCeil.length){const dg=opt.drugGST!=null&&opt.drugGST!==''?+opt.drugGST:5;
+    A.filter(l=>l.isPharm&&!l.isReturn&&l.qty>0&&l.rate>0).forEach(l=>{const e=drugCeilMatch(l.desc,opt.drugCeil);if(!e) return;const cap=Math.round(e.c*(1+dg/100)*100)/100;
+      if(l.rate>cap+0.05) add(l,'Disallow','Medicine above NPPA ceiling',`${l.desc}: billed ₹${l.rate} per ${e.u||'unit'}; NPPA ceiling for ${e.n} ${e.d||''} is ₹${e.c} + ${dg}% GST = ₹${cap}. Selling above the ceiling price is not allowed (DPCO 2013) — the excess is neither payable by the payer nor collectable from the patient.`,(l.rate-cap)*l.qty,{np:{k:'INC',item:'Medicine above NPPA ceiling'}});});}
   // ---- implants & stents: eligible value = ceiling price + GST, or the billed rate, whichever is less ----
   const implantRows=[];
   {const gst=opt.implantGST!=null&&opt.implantGST!==''?+opt.implantGST:5;const ctx=A.filter(l=>l.isProc).map(l=>l.desc).join(' ')+' '+((after.head&&after.head.procedure)||'');
-    A.filter(l=>!l.isReturn&&l.qty>0&&!l.isProc&&!l.isConsult&&!/Procedure|Package|Professional|Surgery|Ward|Laborator|INVESTIGATION/i.test(l.section)&&!(CATH_CONS.test(l.desc)&&!DEB.test(l.desc)&&!/STENT/i.test(l.desc))&&(IMPLANT_RE.test(l.desc)||/IMPLANT/i.test(l.section)||/(KNEE|TKR|TKA).*(FEMORAL|TIBIA|PATELLA|INSERT|IMPLANT|SET|SYSTEM|PROSTHES)|(FEMORAL|TIBIA)L? (COMPONENT|TRAY)|PATELLA(R)? (COMPONENT|BUTTON)|(IMPLANT|PROSTHES).*(KNEE|TKR)/i.test(l.desc))).forEach(l=>{let m=implantCeil(l.desc,ctx,opt.implantCeil);
+    A.filter(l=>!l.isReturn&&l.qty>0&&!l.isProc&&!l.isConsult&&!/Procedure|Package|Professional|Surgery|Ward|Laborator|INVESTIGATION/i.test(l.section)&&!(CATH_CONS.test(l.desc)&&!DEB.test(l.desc)&&!/STENT/i.test(l.desc))&&(IMPLANT_RE.test(l.desc)||/IMPLANT/i.test(l.section)||IMPLANT_CEIL.some(r=>r.dev&&r.re.test(l.desc))||/(KNEE|TKR|TKA).*(FEMORAL|TIBIA|PATELLA|INSERT|IMPLANT|SET|SYSTEM|PROSTHES)|(FEMORAL|TIBIA)L? (COMPONENT|TRAY)|PATELLA(R)? (COMPONENT|BUTTON)|(IMPLANT|PROSTHES).*(KNEE|TKR)/i.test(l.desc))).forEach(l=>{let m=implantCeil(l.desc,ctx,opt.implantCeil);
       const corpDES=opt.corpDES!=null&&opt.corpDES!==''?+opt.corpDES:23450;
-      let elig=m?Math.round(m.c*(1+gst/100)*100)/100:null;
+      if(m&&m.cghs&&INS) m=null;
+      let elig=m?Math.round(m.c*(m.noGST?1:(1+gst/100))*100)/100:null;
       if(m&&!INS&&m.k==='des'&&corpDES>0){elig=Math.min(elig,corpDES);m=Object.assign({},m,{n:'Coronary stent — drug eluting, corporate / CGHS rate (incl. GST)',c:corpDES,corp:true});}const per=elig!=null?Math.min(l.rate,elig):l.rate;const ex=elig!=null&&l.rate>elig+0.5?(l.rate-elig)*l.qty:0;
       implantRows.push({line:l,date:l.date,desc:l.desc,qty:l.qty,rate:l.rate,amount:l.amount,type:m?m.n:'No national ceiling — invoice / CGHS rate applies',ceil:m?m.c:null,gst,elig,eligAmt:Math.round(per*l.qty*100)/100,excess:Math.round(ex*100)/100,guess:!!(m&&m.guess)});
-      if(ex>0) add(l,'Disallow','Implant above ceiling — patient payable',`${l.desc}: billed ₹${l.rate.toFixed(2)} per unit; eligible ${m.corp?m.n+' = ₹'+elig.toLocaleString('en-IN'):m.n+' ceiling ₹'+m.c.toLocaleString('en-IN')+' + '+gst+'% GST = ₹'+elig.toLocaleString('en-IN')}. Excess ₹${ex.toFixed(2)} is PATIENT PAYABLE (not payable by ${INS?'the insurer':'CGHS / the organisation'})${m.guess?(m.set?' — implant material not stated, cobalt-chromium set ceiling used; check the sticker':' — stent type not stated, DES ceiling used; check the sticker'):''}`,ex,{np:{k:'NME',item:'Implant above ceiling price'},patientPay:true});
+      if(ex>0) add(l,'Disallow','Implant above ceiling — patient payable',`${l.desc}: billed ₹${l.rate.toFixed(2)} per unit; eligible ${m.corp||m.noGST?m.n+' = ₹'+elig.toLocaleString('en-IN'):m.n+' ceiling ₹'+m.c.toLocaleString('en-IN')+' + '+gst+'% GST = ₹'+elig.toLocaleString('en-IN')}. Excess ₹${ex.toFixed(2)} is PATIENT PAYABLE (not payable by ${INS?'the insurer':'CGHS / the organisation'})${m.guess?(m.set?' — implant material not stated, cobalt-chromium set ceiling used; check the sticker':' — stent type not stated, DES ceiling used; check the sticker'):''}`,ex,{np:{k:'NME',item:'Implant above ceiling price'},patientPay:true});
       else if(!m) add(l,'Review','Implant: check invoice',`${l.desc}: no national ceiling price — pay the purchase invoice${INS?' / insurer tariff':' / CGHS ceiling'}, whichever is less; match the invoice and sticker`,0);});}
   // per-day duplicates
   const perDay={};
@@ -705,7 +722,7 @@ function insTotals(T,opt){
   const ap=+opt.insApproved||0;if(ap&&ins>ap){caps.push(['Above final approval',ins-ap]);ins=ap;}
   return {adm,subCut:adm-sub,ded,cp,caps,insurer:ins,patient:T.net-ins};
 }
-if(typeof module!=='undefined') module.exports={IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
+if(typeof module!=='undefined') module.exports={drugCeilMatch,drugKey,drugStr,drugForm,IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
 
 // ===== Docket audit =====
 const DOC_TYPES=[

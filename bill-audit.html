@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796579901";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796580332";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -225,6 +225,10 @@ const IMPLANT_RE=/COIL\b|MICROCOIL|SPIRALE|STENT|IMPLANT|VALVE|\bMESH\b|\bIOL\b|
 const IMPLANT_CEIL=[
  {k:'des',n:'Coronary stent — drug eluting (DES / BVS)',c:39186.03,re:/DRUG.?ELUTING|\bDES\b|EVEROLIMUS|ZOTAROLIMUS|SIROLIMUS|BIOLIMUS|NOVOLIMUS|AMPHILIMUS|\bBVS\b|BIORESORB|BIODEGRAD|SCAFFOLD|XIENCE|RESOLUTE|ONYX|SYNERGY|PROMUS|ULTIMASTER|SUPRAFLEX|YUKON|BIOMIME|ORSIRO|FIREHAWK|METAFOR|ABLUMINUS|CRONUS|NEXGEN|TETRILIMUS/i,stent:true},
  {k:'bms',n:'Coronary stent — bare metal (BMS)',c:10762.15,re:/BARE.?METAL|\bBMS\b/i,stent:true},
+ {k:'tavi',n:'TAVI / TAVR valve — CGHS CP022 (implant only)',c:1284000,noGST:true,cghs:true,dev:true,re:/\bTAVI\b|\bTAVR\b|TRANSCATHETER AORTIC|EVOLUT|SAPIEN|MYVAL|NAVITOR|ACURATE|PORTICO|HYDRA/i},
+ {k:'ivus',n:'IVUS catheter — CGHS CP023',c:55000,cghs:true,dev:true,re:/\bIVUS\b|INTRAVASCULAR ULTRASOUND/i},
+ {k:'ffr',n:'FFR catheter / pressure wire — CGHS CP024',c:33000,cghs:true,dev:true,re:/\bFFR\b|FRACTIONAL FLOW|PRESSURE ?WIRE/i},
+ {k:'gvalve',n:'Glaucoma valve (Ahmed) — CGHS OP077, per eye',c:15000,noGST:true,cghs:true,dev:true,re:/AHMED|GLAUCOMA (DRAINAGE )?VALVE|BAERVELDT|AADI/i},
  {k:'kset_rev',n:'TKR implant set — revision (femoral + tibial + insert + patella)',c:125345,set:true,re:/REVISION/i,knee:true},
  {k:'kset_ti',n:'TKR implant set — primary, titanium / oxidised zirconium (femoral + tibial + insert + patella)',c:84326,set:true,re:/TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM|\bOXZR\b/i,knee:true},
  {k:'kset_hf',n:'TKR implant set — primary, high-flex (femoral + CoCr tibial + insert + patella)',c:62139,set:true,re:/HI.?FLEX|HIGH.?FLEX/i,knee:true},
@@ -244,7 +248,8 @@ const IMPLANT_CEIL=[
 ];
 const NOT_CORONARY=/\bDJ\b|DOUBLE ?J|URETER|BILIARY|PANCREA|OESOPH|ESOPHAG|COLONIC|ENTERAL|DUODEN|TRACHE|BRONCH|PERIPHERAL|CAROTID|RENAL ARTERY|ILIAC|FEMORAL ARTERY|POPLITEAL|INTRACRANIAL|FLOW DIVERTER|AORTIC|COVERED|SFA\b|BTK\b|VENOUS|LACRIMAL|ISTENT/i;
 function implantCeil(desc,ctx,over){
-  const D=String(desc||'').toUpperCase();const T=IMPLANT_CEIL.map(r=>Object.assign({},r,over&&over[r.k]!=null&&over[r.k]!==''?{c:+over[r.k]}:{}));
+  const D=String(desc||'').toUpperCase();const T0=IMPLANT_CEIL.map(r=>Object.assign({},r,over&&over[r.k]!=null&&over[r.k]!==''?{c:+over[r.k]}:{}));const T=T0;
+  {const d=T.find(r=>r.dev&&r.re.test(D));if(d) return d;}
   if(/STENT|SCAFFOLD|\bBVS\b/.test(D)&&!NOT_CORONARY.test(D)){const m=T.find(r=>r.stent&&r.re.test(D));if(m) return m;
     if(/CORONARY|PTCA|\bPCI\b|\bDES\b/.test(D+' '+ctx)) return Object.assign({},T.find(r=>r.k==='des'),{guess:true});return null;}
   const kneeCtx=/KNEE|\bTKR\b|\bTKA\b|ARTHROPLASTY/.test(D+' '+ctx);
@@ -253,6 +258,13 @@ function implantCeil(desc,ctx,over){
     if(/(KNEE|\bTKR\b|\bTKA\b).*(IMPLANT|SET|SYSTEM|PROSTHES|KIT|JOINT)|(IMPLANT|PROSTHES).*(KNEE|\bTKR\b)/.test(D)) {const m=T.find(r=>r.set&&r.re.test(D));return Object.assign({},m,{set:true,guess:m.k==='kset'&&!/COBALT|COCR|CO.?CR|CHROM/.test(D)});}}
   return null;
 }
+// ----- NPPA medicine ceiling prices (loaded by the user from the NPPA list) -----
+function drugStr(t){const m=String(t).toUpperCase().replace(/(\d),(\d)/g,'$1$2').match(/(\d+(?:\.\d+)?)\s*(MG|GM|G|MCG|µG|IU|I\.U\.|LAKH IU|ML|%)(?![A-Z])/);if(!m) return null;let v=+m[1],u=m[2];
+  if(u==='G'||u==='GM'){v*=1000;u='MG';}else if(u==='MCG'||u==='µG'){v/=1000;u='MG';}else if(/IU/.test(u)) u='IU';return u+':'+(Math.round(v*1000)/1000);}
+function drugForm(t){const T=String(t).toUpperCase();return /\bTAB|TABLET/.test(T)?'TAB':/\bCAP|CAPSULE/.test(T)?'CAP':/\bINJ|INJECTION|INFUSION|\bVIAL|\bAMP|POWDER FOR/.test(T)?'INJ':/SYP|SYRUP|SUSP|ORAL LIQUID|SOLUTION|DROPS/.test(T)?'LIQ':/CREAM|OINT|GEL|LOTION/.test(T)?'TOP':'';}
+function drugKey(name){const w=String(name).toUpperCase().replace(/\(.*?\)/g,' ').split(/[^A-Z]+/).filter(x=>x.length>=4&&!/^(TABLET|TABLETS|CAPSULE|CAPSULES|INJECTION|POWDER|ORAL|LIQUID|SOLUTION|SODIUM|HYDROCHLORIDE|POTASSIUM|ACID|DISPERSIBLE|RELEASE|MODIFIED|EXTENDED|SUSTAINED|PREFILLED|SYRINGE|EACH|PACK|WITH|FOR|AND|SUSPENSION|DROPS|CREAM|OINTMENT|INFUSION|CONTAINING)$/.test(x));return w.slice(0,2);}
+function drugCeilMatch(desc,list){if(!list||!list.length) return null;const D=String(desc).toUpperCase();const f=drugForm(D),st=drugStr(D);if(!f||!st) return null;
+  let best=null;for(const e of list){if(!e.k||!e.k.length||e.f!==f||e.s!==st||/\bML\b|\bGM?\b|\b(10|100) ?(G|GM|ML)\b/i.test(e.u||'')) continue;if(!e.k.every(w=>D.includes(w))) continue;if(!best||e.k.length>best.k.length) best=e;}return best;}
 const PKG_INC_HARD=/ANAESTH|ANESTH|O\.?T\.? CHARGE|OPERATION THEATRE|THEATRE CHARGE|SURGEON|ASSISTANT SURG|CATH ?LAB|PROCEDURE ROOM|RECOVERY ROOM|PRE.?ANAES|\bPAC\b|SCRUB|DRAPE|OT CONSUM|PROCEDURE CHARGE|PROFESSIONAL CHARGE|PHYSICIAN FEE/i;
 const addDays=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
 
@@ -636,15 +648,20 @@ function runAudit(RATES,before,after,opt){
   if(!INS) for(const p of packages){ if(!/Procedure|Cardio|Interven|Radiolog|Gastro|Neuro|Vascular/i.test((p.spec&&p.spec.n||'')+' '+(p.base&&p.base.cat||'')+' '+p.desc)) continue;
     A.filter(l=>!l.isReturn&&!l.isProc&&l.amount>0&&l.date>=p.date&&l.date<=p.pkgEnd&&CATH_CONS.test(l.desc)&&!DEB.test(l.desc)&&!/FOLEY|URINARY|SUCTION|FEEDING|RYLE|CENTRAL|CVC|IV CANNULA|EPIDURAL/i.test(l.desc))
       .forEach(l=>add(l,'Disallow','Included in package (MOU §4)',`${l.desc}: guidewires, catheters, balloons and other cath-lab consumables are deemed inclusive in the package rate of ${p.desc} (CGHS MOU — Implants and Consumables). Only a drug-eluting balloon used in lieu of a stent is payable separately.`,l.amount,{np:{k:'INC',item:'Cath-lab consumable inside package'}}));}
+  // ---- medicines above the NPPA ceiling price (needs the NPPA list loaded on the page) ----
+  if(opt.drugCeil&&opt.drugCeil.length){const dg=opt.drugGST!=null&&opt.drugGST!==''?+opt.drugGST:5;
+    A.filter(l=>l.isPharm&&!l.isReturn&&l.qty>0&&l.rate>0).forEach(l=>{const e=drugCeilMatch(l.desc,opt.drugCeil);if(!e) return;const cap=Math.round(e.c*(1+dg/100)*100)/100;
+      if(l.rate>cap+0.05) add(l,'Disallow','Medicine above NPPA ceiling',`${l.desc}: billed ₹${l.rate} per ${e.u||'unit'}; NPPA ceiling for ${e.n} ${e.d||''} is ₹${e.c} + ${dg}% GST = ₹${cap}. Selling above the ceiling price is not allowed (DPCO 2013) — the excess is neither payable by the payer nor collectable from the patient.`,(l.rate-cap)*l.qty,{np:{k:'INC',item:'Medicine above NPPA ceiling'}});});}
   // ---- implants & stents: eligible value = ceiling price + GST, or the billed rate, whichever is less ----
   const implantRows=[];
   {const gst=opt.implantGST!=null&&opt.implantGST!==''?+opt.implantGST:5;const ctx=A.filter(l=>l.isProc).map(l=>l.desc).join(' ')+' '+((after.head&&after.head.procedure)||'');
-    A.filter(l=>!l.isReturn&&l.qty>0&&!l.isProc&&!l.isConsult&&!/Procedure|Package|Professional|Surgery|Ward|Laborator|INVESTIGATION/i.test(l.section)&&!(CATH_CONS.test(l.desc)&&!DEB.test(l.desc)&&!/STENT/i.test(l.desc))&&(IMPLANT_RE.test(l.desc)||/IMPLANT/i.test(l.section)||/(KNEE|TKR|TKA).*(FEMORAL|TIBIA|PATELLA|INSERT|IMPLANT|SET|SYSTEM|PROSTHES)|(FEMORAL|TIBIA)L? (COMPONENT|TRAY)|PATELLA(R)? (COMPONENT|BUTTON)|(IMPLANT|PROSTHES).*(KNEE|TKR)/i.test(l.desc))).forEach(l=>{let m=implantCeil(l.desc,ctx,opt.implantCeil);
+    A.filter(l=>!l.isReturn&&l.qty>0&&!l.isProc&&!l.isConsult&&!/Procedure|Package|Professional|Surgery|Ward|Laborator|INVESTIGATION/i.test(l.section)&&!(CATH_CONS.test(l.desc)&&!DEB.test(l.desc)&&!/STENT/i.test(l.desc))&&(IMPLANT_RE.test(l.desc)||/IMPLANT/i.test(l.section)||IMPLANT_CEIL.some(r=>r.dev&&r.re.test(l.desc))||/(KNEE|TKR|TKA).*(FEMORAL|TIBIA|PATELLA|INSERT|IMPLANT|SET|SYSTEM|PROSTHES)|(FEMORAL|TIBIA)L? (COMPONENT|TRAY)|PATELLA(R)? (COMPONENT|BUTTON)|(IMPLANT|PROSTHES).*(KNEE|TKR)/i.test(l.desc))).forEach(l=>{let m=implantCeil(l.desc,ctx,opt.implantCeil);
       const corpDES=opt.corpDES!=null&&opt.corpDES!==''?+opt.corpDES:23450;
-      let elig=m?Math.round(m.c*(1+gst/100)*100)/100:null;
+      if(m&&m.cghs&&INS) m=null;
+      let elig=m?Math.round(m.c*(m.noGST?1:(1+gst/100))*100)/100:null;
       if(m&&!INS&&m.k==='des'&&corpDES>0){elig=Math.min(elig,corpDES);m=Object.assign({},m,{n:'Coronary stent — drug eluting, corporate / CGHS rate (incl. GST)',c:corpDES,corp:true});}const per=elig!=null?Math.min(l.rate,elig):l.rate;const ex=elig!=null&&l.rate>elig+0.5?(l.rate-elig)*l.qty:0;
       implantRows.push({line:l,date:l.date,desc:l.desc,qty:l.qty,rate:l.rate,amount:l.amount,type:m?m.n:'No national ceiling — invoice / CGHS rate applies',ceil:m?m.c:null,gst,elig,eligAmt:Math.round(per*l.qty*100)/100,excess:Math.round(ex*100)/100,guess:!!(m&&m.guess)});
-      if(ex>0) add(l,'Disallow','Implant above ceiling — patient payable',`${l.desc}: billed ₹${l.rate.toFixed(2)} per unit; eligible ${m.corp?m.n+' = ₹'+elig.toLocaleString('en-IN'):m.n+' ceiling ₹'+m.c.toLocaleString('en-IN')+' + '+gst+'% GST = ₹'+elig.toLocaleString('en-IN')}. Excess ₹${ex.toFixed(2)} is PATIENT PAYABLE (not payable by ${INS?'the insurer':'CGHS / the organisation'})${m.guess?(m.set?' — implant material not stated, cobalt-chromium set ceiling used; check the sticker':' — stent type not stated, DES ceiling used; check the sticker'):''}`,ex,{np:{k:'NME',item:'Implant above ceiling price'},patientPay:true});
+      if(ex>0) add(l,'Disallow','Implant above ceiling — patient payable',`${l.desc}: billed ₹${l.rate.toFixed(2)} per unit; eligible ${m.corp||m.noGST?m.n+' = ₹'+elig.toLocaleString('en-IN'):m.n+' ceiling ₹'+m.c.toLocaleString('en-IN')+' + '+gst+'% GST = ₹'+elig.toLocaleString('en-IN')}. Excess ₹${ex.toFixed(2)} is PATIENT PAYABLE (not payable by ${INS?'the insurer':'CGHS / the organisation'})${m.guess?(m.set?' — implant material not stated, cobalt-chromium set ceiling used; check the sticker':' — stent type not stated, DES ceiling used; check the sticker'):''}`,ex,{np:{k:'NME',item:'Implant above ceiling price'},patientPay:true});
       else if(!m) add(l,'Review','Implant: check invoice',`${l.desc}: no national ceiling price — pay the purchase invoice${INS?' / insurer tariff':' / CGHS ceiling'}, whichever is less; match the invoice and sticker`,0);});}
   // per-day duplicates
   const perDay={};
@@ -733,7 +750,7 @@ function insTotals(T,opt){
   const ap=+opt.insApproved||0;if(ap&&ins>ap){caps.push(['Above final approval',ins-ap]);ins=ap;}
   return {adm,subCut:adm-sub,ded,cp,caps,insurer:ins,patient:T.net-ins};
 }
-if(typeof module!=='undefined') module.exports={IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
+if(typeof module!=='undefined') module.exports={drugCeilMatch,drugKey,drugStr,drugForm,IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
 
 // ===== Docket audit =====
 const DOC_TYPES=[
@@ -1149,7 +1166,7 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m)
 setMode(MODE);
 $('run').onclick=()=>{S.procOrder={};S.procCode={};run();};
 
-function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,implantGST:IMPL.gst,implantCeil:IMPL.c,corpDES:IMPL.corpDES!=null&&IMPL.corpDES!==''?IMPL.corpDES:23450,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
+function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,implantGST:IMPL.gst,implantCeil:IMPL.c,drugCeil:DRUGS,drugGST:IMPL.drugGST,corpDES:IMPL.corpDES!=null&&IMPL.corpDES!==''?IMPL.corpDES:23450,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
 function run(){
   // fresh copies so per-run annotations reset
   const clone=b=>b?{head:b.head,items:b.items.map(l=>Object.assign({},l,{cghs:undefined,suggest:undefined,base:undefined,isProc:undefined,order:undefined,pkgDays:undefined}))}:null;
@@ -1229,11 +1246,35 @@ function pSum(){
   <tr><td><b>Audited admissible = Net claimed − net deduction${T.addAmt?' + short-billed consultations':''}</b></td><td></td><td class="n"><b>${inr(T.audited)}</b></td></tr></table>
   <p class="muted">Parsed line total ${inr(T.lineSum)} vs printed bill total ${inr(T.billTotal)} ${Math.abs(T.lineSum-T.billTotal)<1?'— <b style="color:var(--grn)">matches</b>':'— <b style="color:var(--red)">does not match: some lines may not have been read, see Extracted text</b>'}.</p>`;
 }
+function pp_(R,T){return R.findings.filter(f=>f.apply&&f.np&&f.np.k==='NME').reduce((s,f)=>s+(T.eff[f.id]||0),0);}
+function xlsFindSheet(){const R=S.res,T=R.T,h=R.after.head;const F=R.findings.slice().sort((a,b)=>(b.apply-a.apply)||((T.eff[b.id]||0)-(T.eff[a.id]||0)));
+  const rows=[['Audit Findings Sheet — '+(R.o.mode==='ins'?'Insurance / TPA':'CGHS / Corporate')],['Patient',h.patient||'','IP No',h.admission||'','Bill No',h.billNo||''],['Bill amount',T.net,'Audited amount',Math.round(T.audited*100)/100,'Patient payable',Math.round(pp_(R,T)*100)/100],[],['#','Section','Date','Code','Item','Billed amount','Finding','Detail','Deducted / added','At risk (review)','Action','Hospital reply','Auditor remarks']];
+  F.forEach((f,i)=>rows.push([i+1,f.add?'Addition':f.apply?'Deduction':'Query / review',fmtD(f.line.date),f.line.code||'',f.line.desc,f.line.amount||'',f.rule,f.msg,f.add?f.add:(f.apply?Math.round((T.eff[f.id]||0)*100)/100:''),f.apply?'':(f.deduct||''),f.np&&f.np.k==='NME'&&f.apply?'Patient payable':f.add?'Add':f.apply?'Deduct':'Query','','']));
+  const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:4},{wch:14},{wch:12},{wch:9},{wch:38},{wch:12},{wch:28},{wch:70},{wch:14},{wch:14},{wch:14},{wch:28},{wch:28}];XLSX.utils.book_append_sheet(wb,ws,'Findings sheet');
+  const fn=`Findings_${String(h.admission||'bill').replace(/[^\w]/g,'')}.xlsx`;
+  if(DL){const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});DL.save({filename:fn,data:new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}).catch(e=>{$('msg').textContent='Download was not completed: '+(e&&e.message||e);});}
+  else XLSX.writeFile(wb,fn);}
+function findSheetHTML(){
+  const R=S.res,T=R.T||totals(R.after,R.findings),h=R.after.head,hb=R.before?R.before.head:{};
+  const F=R.findings.filter(f=>!f.add).sort((a,b)=>(b.apply-a.apply)||((T.eff[b.id]||0)-(T.eff[a.id]||0))||a.line.date.localeCompare(b.line.date));
+  const ap=F.filter(f=>f.apply&&(T.eff[f.id]||0)>0.004),rv=F.filter(f=>!f.apply);
+  const row=(f,i,amt)=>`<tr><td>${i+1}</td><td>${fmtD(f.line.date)}</td><td>${esc(f.line.desc)}${f.line.code?`<div class="muted">${esc(f.line.code)}</div>`:''}</td><td class="n">${f.line.amount?inr(f.line.amount):''}</td><td><b>${esc(f.rule)}</b><div style="font-size:11.5px">${esc(f.msg)}</div></td><td class="n">${amt}</td><td>${f.np&&f.np.k==='NME'&&f.apply?'Patient payable':f.apply?'Deduct':'Query'}</td><td style="min-width:110px"></td></tr>`;
+  return `<div style="font-family:system-ui,Arial,sans-serif;color:#000"><h2 style="margin:0">Audit Findings Sheet — ${R.o.mode==='ins'?'Insurance / TPA':'CGHS / Corporate'} IP bill</h2><div class="muted">Audit department · ${fmtD(new Date().toISOString().slice(0,10))}</div>
+  <table style="margin:8px 0"><tr><td><b>Patient</b></td><td>${esc(h.patient||hb.patient||'')}</td><td><b>IP / admission no</b></td><td>${esc(h.admission||hb.admission||'')}</td></tr><tr><td><b>Organisation / payer</b></td><td>${esc(R.o.insName||h.org||hb.org||'')}</td><td><b>Bill no</b></td><td>${esc(h.billNo||'')}</td></tr><tr><td><b>Consultant</b></td><td>${esc(h.consultant||hb.consultant||'')}</td><td><b>DOA / DOD</b></td><td>${esc((h.doa||hb.doa||'')+' / '+(h.dod||''))}</td></tr>
+  <tr><td><b>Bill amount</b></td><td>${inr(T.net)}</td><td><b>Audited amount</b></td><td><b>${inr(T.audited)}</b></td></tr><tr><td><b>Deductions</b></td><td>${inr(ap.reduce((s,f)=>s+(T.eff[f.id]||0),0))}</td><td><b>Patient payable</b></td><td>${inr(pp_(R,T))}</td></tr></table>
+  <h3 style="font-size:14px;margin:10px 0 4px">A. Deductions (${ap.length})</h3><table><tr><th>#</th><th>Date</th><th>Item</th><th class="n">Billed</th><th>Finding</th><th class="n">Deducted</th><th>Action</th><th>Hospital reply</th></tr>${ap.map((f,i)=>row(f,i,inr(T.eff[f.id]||0))).join('')||'<tr><td colspan="8">None</td></tr>'}
+  <tr><td colspan="5"><b>Total deducted</b></td><td class="n"><b>${inr(ap.reduce((s,f)=>s+(T.eff[f.id]||0),0))}</b></td><td colspan="2"></td></tr></table>
+  ${R.findings.some(f=>f.add&&f.apply)?`<h3 style="font-size:14px;margin:10px 0 4px">B. Additions (under-billed)</h3><table><tr><th>Date</th><th>Item</th><th>Finding</th><th class="n">Add</th></tr>${R.findings.filter(f=>f.add&&f.apply).map(f=>`<tr><td>${fmtD(f.line.date)}</td><td>${esc(f.line.desc)}</td><td>${esc(f.msg)}</td><td class="n">+ ${inr(f.add)}</td></tr>`).join('')}</table>`:''}
+  <h3 style="font-size:14px;margin:10px 0 4px">C. Queries / review points (${rv.length})</h3><table><tr><th>#</th><th>Date</th><th>Item</th><th class="n">Billed</th><th>Point</th><th class="n">At risk</th><th>Action</th><th>Hospital reply</th></tr>${rv.map((f,i)=>row(f,i,f.deduct?inr(f.deduct):'')).join('')||'<tr><td colspan="8">None</td></tr>'}</table>
+  <div style="display:flex;justify-content:space-between;margin-top:46px"><div>Audited by</div><div>Hospital billing</div><div>Checked by</div><div>HOD — Audit</div></div></div>`;
+}
+function printFindSheet(){const d=document.createElement('div');d.className='rep';d.id='fsheet';d.innerHTML=findSheetHTML();document.body.appendChild(d);const done=()=>{d.remove();window.removeEventListener('afterprint',done);};window.addEventListener('afterprint',done);window.print();setTimeout(done,120000);}
 function pFind(){
   const R=S.res;
-  $('p-find').innerHTML=`<table><tr><th>Apply</th><th>Type</th><th>Date</th><th>Code</th><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th><th>Finding</th><th class="n">Deduction / addition</th></tr>
+  $('p-find').innerHTML=`<div class="bar noprint" style="margin-bottom:8px">${window.top===window?'<button type="button" id="fs-print">Print findings sheet</button>':'<span class="muted">Open the GitHub version to print the findings sheet.</span>'} <button type="button" class="sec" id="fs-xls">Download findings sheet (Excel)</button></div><table><tr><th>Apply</th><th>Type</th><th>Date</th><th>Code</th><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th><th>Finding</th><th class="n">Deduction / addition</th></tr>
   ${R.findings.slice().sort((a,b)=>a.line.date.localeCompare(b.line.date)||a.line.idx-b.line.idx).map(f=>`<tr class="${f.apply?'':'dim'}"><td><input type="checkbox" data-id="${f.id}" ${f.apply?'checked':''} ${f.deduct||f.add?'':'disabled'}></td><td>${pill(f.sev)}<div class="muted">${esc(f.rule)}</div></td><td>${fmtD(f.line.date)}</td><td>${esc(f.line.code)}</td><td>${esc(f.line.desc)}</td><td class="n">${f.line.qty}</td><td class="n">${inr(f.line.rate)}</td><td class="n">${inr(f.line.amount)}</td><td>${esc(f.msg)}</td><td class="n">${f.add?'<b style="color:var(--grn)">+ '+inr(f.add)+'</b>':f.deduct?inr(f.deduct):'—'}</td></tr>`).join('')}</table>
   <p class="muted">When one line has several findings, only the largest ticked deduction counts for that line (no double counting).</p>`;
+  const fp=$('fs-print');if(fp) fp.onclick=printFindSheet;$('fs-xls').onclick=xlsFindSheet;
   document.querySelectorAll('#p-find input[type=checkbox]').forEach(c=>c.onchange=()=>{R.findings.find(f=>f.id==c.dataset.id).apply=c.checked;render();});
 }
 const vp=(t,max)=>!max?pill('OK'):t>max?`<span class="pill p-dis">Over by ${t-max}</span>`:t<max?`<span class="pill p-rev">Short by ${max-t}</span>`:pill('OK');
@@ -1286,6 +1327,25 @@ function pCmp(){
   ${rows.map(r=>`<tr><td>${fmtD(r.date)}</td><td>${esc(r.desc)}</td><td>${esc(r.bCode)} → ${esc(r.code)}</td><td class="n">${r.bQty}</td><td class="n">${inr(r.bAmt)}</td><td class="n">${r.aQty}</td><td class="n">${inr(r.aAmt)}</td><td class="n" style="color:${r.aAmt-r.bAmt>0.5?'var(--red)':'inherit'}">${inr(r.aAmt-r.bAmt)}</td><td>${st(r.status)}</td></tr>`).join('')}</table>`;
   $('cmpf').value=f;$('cmpf').onchange=pCmp;
 }
+
+// NPPA ceiling list: Excel / CSV (header row with name, dosage/strength, unit, ceiling) or the NPPA PDF table
+async function loadDrugList(f){
+  const UNIT=/(1\s*(TABLET|CAPSULE|ML|GM|G|VIAL|AMPOULE|SACHET|SUPPOSITORY|PATCH|DOSE|PFS|CARTRIDGE|STRIP|BOTTLE|TUBE)|EACH\s*(PACK|VIAL|AMPOULE|PFS|UNIT)|10\s*(ML|GM|G)|100\s*ML|PER\s*(TABLET|CAPSULE|ML|PACK|VIAL))/i;
+  const mk=(n,d,u,c)=>{n=String(n||'').trim();d=String(d||'').trim();c=+String(c).replace(/[^\d.]/g,'');if(!n||!(c>0)) return null;return {n,d,u:String(u||'').trim(),c,k:drugKey(n),f:drugForm(d+' '+n),s:drugStr(d)||drugStr(n)};};
+  let rows=[];
+  if(/\.pdf$/i.test(f.name)){const lines=await pdfLines(f);
+    for(const L of lines){const m=L.match(UNIT);if(!m) continue;const before=L.slice(0,m.index).replace(/^\s*\d+[.)]?\s+/,'').trim();const nums=(L.slice(m.index+m[0].length).match(/\d[\d,]*\.\d+|\d+/g)||[]);if(!nums.length||!before) continue;
+      const c=nums[nums.length-1];const fm=before.match(/\b(Tablet|Capsule|Injection|Powder|Oral|Syrup|Suspension|Solution|Cream|Ointment|Gel|Drops|Lotion|Infusion|Inhal|Eye|Ear|Nasal|Spray|Lozenge|Suppository|Patch|Granules|Dry Syrup|Concentrate)/i);
+      const n=fm?before.slice(0,fm.index).trim():before;const d=fm?before.slice(fm.index).trim():'';const r=mk(n||before,d,m[0],c);if(r) rows.push(r);}}
+  else{const wb=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:'array'});
+    for(const sn of wb.SheetNames){const A=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''});let h=-1,ci={};
+      for(let i=0;i<Math.min(A.length,30);i++){const r=A[i].map(x=>String(x).toUpperCase());const ni=r.findIndex(x=>/NAME|FORMULATION|MEDICINE|DRUG/.test(x)),ce=r.map((x,j)=>/CEILING|PRICE|RATE/.test(x)?j:-1).filter(j=>j>=0);if(ni>=0&&ce.length){h=i;ci={n:ni,d:r.findIndex(x=>/DOSAGE|STRENGTH|FORM/.test(x)&&!/FORMULATION/.test(x)),u:r.findIndex(x=>/^UNIT|UNIT\b/.test(x)),c:ce[ce.length-1]};break;}}
+      if(h<0) continue;for(const r of A.slice(h+1)){const x=mk(r[ci.n],ci.d>=0?r[ci.d]:'',ci.u>=0?r[ci.u]:'',r[ci.c]);if(x) rows.push(x);}}}
+  rows=rows.filter(r=>r.k.length&&r.f&&r.s);
+  if(!rows.length) throw new Error('no ceiling price rows found — use the NPPA list with columns: name, dosage form & strength, unit, ceiling price');
+  return rows;
+}
+let DRUGS=[];try{DRUGS=JSON.parse(localStorage.getItem('drugCeil')||'[]')||[];}catch(e){}
 let IMPL={gst:5,c:{}};try{const v=JSON.parse(localStorage.getItem('implCeil')||'null');if(v) IMPL=v;}catch(e){}
 function implHTML(){
   const R=S.res,rows=R.implants||[];const tot=k=>rows.reduce((s,r)=>s+(r[k]||0),0);
@@ -1300,9 +1360,16 @@ function implHTML(){
   <label>GST % on implants <input type="number" id="im-gst" value="${IMPL.gst}" step="0.5" style="width:80px"></label>
   <label style="margin-left:14px">Corporate / CGHS DES stent rate ₹ (incl. GST) <input type="number" id="im-corp" value="${IMPL.corpDES!=null&&IMPL.corpDES!==''?IMPL.corpDES:23450}" step="0.01" style="width:110px"></label> <span class="muted">used for CGHS / corporate bills; insurance bills use the NPPA ceiling</span>
   <table style="margin-top:8px"><tr><th>Category</th><th class="n">Ceiling ₹ (ex GST)</th></tr>${IMPLANT_CEIL.map(r=>`<tr><td>${esc(r.n)}</td><td class="n"><input type="number" data-ic="${r.k}" value="${IMPL.c[r.k]!=null&&IMPL.c[r.k]!==''?IMPL.c[r.k]:r.c}" step="0.01" style="width:120px;text-align:right"></td></tr>`).join('')}</table>
-  <button type="button" id="im-save" style="margin-top:8px">Save & re-audit</button> <button type="button" class="sec" id="im-reset">Reset to NPPA defaults</button></details>`;
+  <button type="button" id="im-save" style="margin-top:8px">Save & re-audit</button> <button type="button" class="sec" id="im-reset">Reset to NPPA defaults</button></details>
+  <details style="margin-top:10px" ${DRUGS.length?'':'open'}><summary><b>Medicine ceiling prices (NPPA)</b> — ${DRUGS.length?DRUGS.length+' formulations loaded':'not loaded yet'}</summary>
+  <p class="muted">Download the current NPPA ceiling price list (all scheduled formulations, w.e.f. 01.04.2026) from <b>nppa.gov.in</b> or the <b>Pharma Sahi Daam</b> portal — PDF, Excel or CSV — and load it here once. It is kept in this browser. Every pharmacy line is then matched by generic name + strength + form (tablet / capsule / injection) and billed above <b>ceiling + GST</b> is deducted as "Medicine above NPPA ceiling". Brand-only names and per-mL items are not matched — check those by hand.</p>
+  <input type="file" id="dg-file" accept=".pdf,.xlsx,.xls,.csv"> <label style="display:inline">GST % on medicines <input type="number" id="dg-gst" value="${IMPL.drugGST!=null&&IMPL.drugGST!==''?IMPL.drugGST:5}" step="0.5" style="width:70px"></label> ${DRUGS.length?'<button type="button" class="sec" id="dg-clear">Remove list</button>':''} <span id="dg-st" class="muted"></span>
+  ${DRUGS.length?`<p class="muted">Sample: ${DRUGS.slice(0,4).map(d=>esc(d.n+' '+(d.d||'')+' — ₹'+d.c+' / '+(d.u||''))).join(' · ')}</p>`:''}</details>`;
 }
 function implBind(){
+  const df=$('dg-file');if(df) df.onchange=async e=>{const f=e.target.files[0];if(!f) return;$('dg-st').textContent='Reading '+f.name+' …';try{const L=await loadDrugList(f);DRUGS=L;try{localStorage.setItem('drugCeil',JSON.stringify(L));}catch(x){}IMPL.drugGST=+$('dg-gst').value;try{localStorage.setItem('implCeil',JSON.stringify(IMPL));}catch(x){}curTab='proc';run();}catch(err){$('dg-st').textContent='Could not read the list: '+err.message;}};
+  const dc=$('dg-clear');if(dc) dc.onclick=()=>{DRUGS=[];try{localStorage.removeItem('drugCeil');}catch(x){}curTab='proc';run();};
+  const dgg=$('dg-gst');if(dgg) dgg.onchange=()=>{IMPL.drugGST=+dgg.value;try{localStorage.setItem('implCeil',JSON.stringify(IMPL));}catch(x){}curTab='proc';run();};
   $('im-save').onclick=()=>{IMPL.gst=+$('im-gst').value||0;IMPL.corpDES=+$('im-corp').value||'';document.querySelectorAll('[data-ic]').forEach(e=>{const d=IMPLANT_CEIL.find(r=>r.k===e.dataset.ic);IMPL.c[e.dataset.ic]=+e.value===d.c?'':+e.value;});try{localStorage.setItem('implCeil',JSON.stringify(IMPL));}catch(e){}curTab='proc';run();};
   $('im-reset').onclick=()=>{IMPL={gst:5,c:{}};try{localStorage.removeItem('implCeil');}catch(e){}curTab='proc';run();};
 }
