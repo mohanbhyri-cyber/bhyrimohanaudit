@@ -865,7 +865,7 @@ const DOCK={ocrMsg:'',
   // document type from the file or folder name, used when the page text does not say
   HINTS:[['death',/DEATH/],['summary',/DISCHARGE|SUMMARY|\bDS\b/],['approval',/APPROV|PRE ?AUTH|AUTHORI[SZ]ATION|CASHLESS|ENHANCE/],['referral',/REFERRAL|CREDIT|PERMISSION|LETTER/],['emergency',/EMERGENCY|RULE ?10/],
     ['claim',/CLAIM/],['id',/AADH?AA?R|\bID\b|CARD|PAN|VOTER|KYC/],['implant',/INVOICE|STICKER|IMPLANT|STENT|COIL/],['pharmacy',/PHARMACY|MEDICINE|DRUG|POUCH/],['bill',/BILL|INVOICE/],
-    ['otnote',/\bOT\b|OPERATI|PROCEDURE NOTE|ANAESTH|ANESTH/],['consent',/CONSENT/],['ecg',/\bECG\b|\bEKG\b/],['radiology',/X ?RAY|\bCT\b|MRI|USG|ULTRASOUND|ECHO|DOPPLER|SCAN|RADIO/],['lab',/LAB|REPORT|CBP|CBC|BLOOD|URINE|CULTURE|BIOCHEM|PATHOLOG/],['casesheet',/CASE ?SHEET|PROGRESS|NURSING|CHART/]],
+    ['otnote',/\bOT\b|OPERATI|PROCEDURE NOTE|ANAESTH|ANESTH/],['consent',/CONSENT/],['ecg',/\bECG\b|\bEKG\b/],['radiology',/X ?RAY|\bCT\b|MRI|USG|ULTRASOUND|ECHO|DOPPLER|CT ?SCAN|MRI ?SCAN|RADIO/],['lab',/LAB|REPORT|CBP|CBC|BLOOD|URINE|CULTURE|BIOCHEM|PATHOLOG/],['casesheet',/CASE ?SHEET|PROGRESS|NURSING|CHART/]],
   hints(pages){const h={};for(const p of pages){const nm=String(p.file||'').toUpperCase().replace(/\.[A-Z0-9]+$/,'').replace(/[_\-.\/\\]+/g,' ');const m=DOCK.HINTS.find(([k,re])=>re.test(nm));if(m) h[p.n]=m[0];}return h;},
   async render(page,src,canvas,width){
     const s=src[page.file];if(!s) return;
