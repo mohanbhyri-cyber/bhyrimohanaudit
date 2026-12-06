@@ -56,7 +56,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <main>
 <div class="up">
  <div class="card"><div class="drop" id="d-docket"><b>Claim docket — a folder, or PDF / image files</b><span class="st" id="s-docket">Drop the docket folder here, or choose it. PDFs and photos / scans (JPG, PNG) are read together as one docket.</span>
-  <div style="display:flex;gap:8px;justify-content:center;margin-top:8px"><button type="button" id="b-folder">Choose folder</button><button type="button" class="sec" id="b-files">Choose files</button></div></div></div>
+  <div style="display:flex;gap:8px;justify-content:center;margin-top:8px"><button type="button" id="b-folder">Choose folder</button><button type="button" class="sec" id="b-files">Choose files</button><select id="ocrmode" title="How scanned pages and photos are read" style="padding:4px"><option value="fast" selected>Scans: fast</option><option value="full">Scans: full page</option><option value="off">Scans: skip (file names only)</option></select></div></div></div>
  <div class="card"><div class="drop" id="d-bill"><b>Bill (PDF) — optional</b><span class="st" id="s-bill">Only if the bill is not inside the docket</span></div></div>
 </div>
 <input type="file" id="f" accept="application/pdf" hidden><input type="file" id="fd" webkitdirectory directory multiple hidden><input type="file" id="ff" accept="application/pdf,image/*" multiple hidden>
@@ -762,28 +762,42 @@ const S={mode:'cghs',docket:null,bill:null,override:{},act:{},res:null,tab:'find
 try{S.mode=localStorage.getItem('docket_mode')||'cghs'}catch(e){}
 
 // ===== OCR for scanned pages (tesseract.js, loaded only when needed) =====
-const OCR={on:true,worker:null,failed:'',
-  async load(){
-    if(this.worker) return this.worker; if(this.failed) throw new Error(this.failed);
-    if(!window.Tesseract){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>no(new Error('OCR library could not load (internet or site blocked)'));document.head.appendChild(s);});}
-    try{this.worker=await Tesseract.createWorker('eng');}catch(e){this.failed='OCR could not start: '+(e&&e.message||e);throw new Error(this.failed);}
-    return this.worker;
+// mode: 'fast' = top 45% of the page at lower resolution (titles, names, IP no.), several pages in parallel;
+//       'full' = whole page; 'off' = no OCR (file names still identify documents)
+const OCR={on:true,mode:'fast',pool:[],failed:'',
+  async lib(){
+    if(window.Tesseract) return; if(this.failed) throw new Error(this.failed);
+    await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{this.failed='OCR library could not load (internet or site blocked)';no(new Error(this.failed));};document.head.appendChild(s);});
   },
-  async page(pdfPage){
-    const w=await this.load();
-    const vp=pdfPage.getViewport({scale:2.2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+  async workers(n){
+    await this.lib();
+    while(this.pool.length<n){try{this.pool.push(await Tesseract.createWorker('eng',1,{workerBlobURL:true}));}catch(e){if(!this.pool.length){this.failed='OCR could not start: '+(e&&e.message||e);throw new Error(this.failed);}break;}}
+    return this.pool;
+  },
+  async load(){return (await this.workers(1))[0];},
+  canvasFrom(src,w,h){ // crop + scale for the chosen mode
+    const full=this.mode==='full',maxW=full?2000:1400,frac=full?1:0.45;
+    const sc=Math.min(1,maxW/w);const c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*frac*sc);
+    c.getContext('2d').drawImage(src,0,0,w,h*frac,0,0,c.width,c.height);return c;
+  },
+  lines:t=>(t||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean),
+  async pdfCanvas(pdfPage){
+    const v=pdfPage.getViewport({scale:1});const vp=pdfPage.getViewport({scale:Math.min(2,(this.mode==='full'?2000:1400)/v.width)});
+    const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
     await pdfPage.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
-    const {data}=await w.recognize(c);
-    return (data.text||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+    return this.mode==='full'?c:this.canvasFrom(c,c.width,c.height);
+  },
+  async imgCanvas(file){const b=await createImageBitmap(file);return this.canvasFrom(b,b.width,b.height);},
+  async page(pdfPage){const w=await this.load();return this.lines((await w.recognize(await this.pdfCanvas(pdfPage))).data.text);},
+  // run jobs [{get:()=>canvas, done:lines=>{}}] on parallel workers
+  async run(jobs,onProg){
+    if(!jobs.length) return;
+    const n=Math.max(1,Math.min(jobs.length,Math.min(4,(navigator.hardwareConcurrency||4)-1)));
+    const ws=await this.workers(n);let i=0,fin=0;
+    await Promise.all(ws.map(async w=>{while(i<jobs.length){const j=jobs[i++];try{const c=await j.get();j.done(this.lines((await w.recognize(c)).data.text));}catch(e){DOCK.ocrMsg=e.message;}fin++;onProg&&onProg(fin,jobs.length);}}));
   }
 };
-OCR.image=async function(file){
-  const w=await this.load();
-  const bmp=await createImageBitmap(file);const sc=Math.min(1,2600/Math.max(bmp.width,bmp.height));
-  const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-  const {data}=await w.recognize(c);
-  return (data.text||'').split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
-};
+OCR.image=async function(file){const w=await this.load();return this.lines((await w.recognize(await this.imgCanvas(file))).data.text);};
 // ===== Docket reader: a folder or several files (PDFs and images) read as one docket =====
 const DOCK={ocrMsg:'',
   okFile:f=>/\.(pdf|jpe?g|png|webp|bmp|gif)$/i.test(f.name),
@@ -801,19 +815,23 @@ const DOCK={ocrMsg:'',
     if(!files.length) throw new Error('no PDF or image files found');
     const lib=await window.__pdfReady;const pages=[],lines=[],src={};let n=0;this.ocrMsg='';
     const short=pl=>pl.join('').replace(/\s/g,'').length<40;
+    const jobs=[];const useOCR=OCR.on&&OCR.mode!=='off';
+    const hinted=path=>{const nm=String(path).split('/').pop().toUpperCase().replace(/\.[A-Z0-9]+$/,'').replace(/[_\-.\/\\]+/g,' ');return DOCK.HINTS.some(([k,re])=>re.test(nm));};
     for(const f of files){
       const path=f.webkitRelativePath||f.name;
       if(/\.pdf$/i.test(f.name)){
         const pdf=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false}).promise;src[path]=pdf;
-        for(let p=1;p<=pdf.numPages;p++){n++;const pg=await pdf.getPage(p);let pl=await DOCK.textLines(pg),ocr=false;
-          if(OCR.on&&short(pl)){try{onProg&&onProg(n,path,'ocr');pl=await OCR.page(pg);ocr=true;}catch(e){this.ocrMsg=e.message;}}
-          pl.forEach(t=>lines.push(t));pages.push({n,lines:pl,text:pl.join('\n'),ocr,file:path,fp:p,kind:'pdf'});onProg&&onProg(n,path);}
+        for(let p=1;p<=pdf.numPages;p++){n++;const pg=await pdf.getPage(p);const pl=await DOCK.textLines(pg);
+          const page={n,lines:pl,text:pl.join('\n'),ocr:false,file:path,fp:p,kind:'pdf'};pages.push(page);onProg&&onProg(n,path);
+          if(useOCR&&short(pl)) jobs.push({get:()=>OCR.pdfCanvas(pg),done:t=>{page.lines=t;page.text=t.join('\n');page.ocr=true;}});}
       }else{
-        n++;let pl=[],ocr=false;src[path]=f;
-        if(OCR.on){try{onProg&&onProg(n,path,'ocr');pl=await OCR.image(f);ocr=true;}catch(e){this.ocrMsg=e.message;}}
-        pl.forEach(t=>lines.push(t));pages.push({n,lines:pl,text:pl.join('\n'),ocr,file:path,fp:1,kind:'img'});onProg&&onProg(n,path);
+        n++;src[path]=f;const page={n,lines:[],text:'',ocr:false,file:path,fp:1,kind:'img'};pages.push(page);onProg&&onProg(n,path);
+        // in fast mode a photo whose file name already names the document is not OCR'd
+        if(useOCR&&!(OCR.mode==='fast'&&hinted(path))) jobs.push({get:()=>OCR.imgCanvas(f),done:t=>{page.lines=t;page.text=t.join('\n');page.ocr=true;}});
       }
     }
+    if(jobs.length){try{await OCR.run(jobs,(d,t)=>onProg&&onProg(d,`${d} of ${t} scanned pages`,'ocr'));}catch(e){this.ocrMsg=e.message;}}
+    pages.forEach(p=>p.lines.forEach(t=>lines.push(t)));
     const top=(files[0].webkitRelativePath||'').split('/')[0];
     return {pages,lines,src,files:files.length,name:files.length===1?files[0].name:`${top||'Docket'} (${files.length} files)`};
   },
@@ -862,7 +880,7 @@ let target=null;
 $('f').onchange=e=>{if(e.target.files[0]) load(target,e.target.files[0]);};
 {const d=$('d-docket');
   d.onclick=e=>{if(e.target.tagName==='BUTTON') return;$('fd').value='';$('fd').click();};
-  $('b-folder').onclick=e=>{e.stopPropagation();$('fd').value='';$('fd').click();};
+  $('ocrmode').onclick=e=>e.stopPropagation();$('ocrmode').onchange=e=>{OCR.mode=e.target.value;};$('b-folder').onclick=e=>{e.stopPropagation();$('fd').value='';$('fd').click();};
   $('b-files').onclick=e=>{e.stopPropagation();$('ff').value='';$('ff').click();};
   $('fd').onchange=e=>{if(e.target.files.length) loadDocket(e.target.files);};
   $('ff').onchange=e=>{if(e.target.files.length) loadDocket(e.target.files);};
@@ -870,7 +888,7 @@ $('f').onchange=e=>{if(e.target.files[0]) load(target,e.target.files[0]);};
   d.ondrop=async e=>{e.preventDefault();d.classList.remove('over');const fs=await DOCK.fromDrop(e.dataTransfer);if(fs.length) loadDocket(fs);};}
 async function loadDocket(list){
   const st=$('s-docket');st.textContent='Reading docket …';
-  try{const r=await DOCK.readFiles(list,(n,path,o)=>{st.textContent=o?`Reading scanned page ${n} — ${path} (OCR)…`:`Reading page ${n} — ${path}`;});
+  try{const r=await DOCK.readFiles(list,(n,path,o)=>{st.textContent=o?`Reading scans (OCR, ${OCR.mode}) — ${path}…`:`Reading page ${n} — ${path}`;});
     S.docket=r;S.hints=DOCK.hints(r.pages);S.override={};S.act={};
     const sc=r.pages.filter(p=>p.text.replace(/\s/g,'').length<40).length,no=r.pages.filter(p=>p.ocr).length;
     st.textContent=`${r.name}: ${r.files} file(s), ${r.pages.length} pages`+(no?` · ${no} read by OCR`:'')+(sc?` — ${sc} page(s) without text${DOCK.ocrMsg?' ('+DOCK.ocrMsg+')':''}`:'');
