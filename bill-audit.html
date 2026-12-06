@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796579419";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796579681";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -225,16 +225,20 @@ const IMPLANT_RE=/COIL\b|MICROCOIL|SPIRALE|STENT|IMPLANT|VALVE|\bMESH\b|\bIOL\b|
 const IMPLANT_CEIL=[
  {k:'des',n:'Coronary stent — drug eluting (DES / BVS)',c:39186.03,re:/DRUG.?ELUTING|\bDES\b|EVEROLIMUS|ZOTAROLIMUS|SIROLIMUS|BIOLIMUS|NOVOLIMUS|AMPHILIMUS|\bBVS\b|BIORESORB|BIODEGRAD|SCAFFOLD|XIENCE|RESOLUTE|ONYX|SYNERGY|PROMUS|ULTIMASTER|SUPRAFLEX|YUKON|BIOMIME|ORSIRO|FIREHAWK|METAFOR|ABLUMINUS|CRONUS|NEXGEN|TETRILIMUS/i,stent:true},
  {k:'bms',n:'Coronary stent — bare metal (BMS)',c:10762.15,re:/BARE.?METAL|\bBMS\b/i,stent:true},
+ {k:'kset_rev',n:'TKR implant set — revision (femoral + tibial + insert + patella)',c:125345,set:true,re:/REVISION/i,knee:true},
+ {k:'kset_ti',n:'TKR implant set — primary, titanium / oxidised zirconium (femoral + tibial + insert + patella)',c:84326,set:true,re:/TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM|\bOXZR\b/i,knee:true},
+ {k:'kset_hf',n:'TKR implant set — primary, high-flex (femoral + CoCr tibial + insert + patella)',c:62139,set:true,re:/HI.?FLEX|HIGH.?FLEX/i,knee:true},
+ {k:'kset',n:'TKR implant set — primary, cobalt chromium (femoral + tibial + insert + patella)',c:60192,set:true,re:/./,knee:true},
  {k:'kfem_rev',n:'Knee — revision femoral component',c:69047,re:/(?=.*REVISION)(?=.*FEMORAL)/i,knee:true},
  {k:'ktib_rev',n:'Knee — revision tibial component / tray',c:34342,re:/(?=.*REVISION)(?=.*TIBIA)/i,knee:true},
  {k:'kins_rev',n:'Knee — revision articulating surface / insert',c:17457,re:/(?=.*REVISION)(?=.*(INSERT|ARTICULAT|BEARING|SPACER))/i,knee:true},
  {k:'kfem_ti',n:'Knee — femoral, titanium / oxidised zirconium',c:42614,re:/(?=.*FEMORAL)(?=.*(TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM|\bOXZR\b))/i,knee:true},
  {k:'kfem_hf',n:'Knee — femoral, high-flex',c:28446,re:/(?=.*FEMORAL)(?=.*HI.?FLEX|HIGH.?FLEX)/i,knee:true},
  {k:'kfem',n:'Knee — femoral, cobalt chromium / other',c:26499,re:/FEMORAL/i,knee:true},
- {k:'ktrayins_m',n:'Knee — tibial tray + insert single unit (metal tray)',c:29200,re:/(?=.*TIBIA)(?=.*INSERT)(?=.*(METAL|COCR|TITANIUM))/i,knee:true},
- {k:'ktrayins',n:'Knee — tibial tray + insert single unit (all-poly)',c:14256,re:/(?=.*TIBIA)(?=.*(INSERT|ALL.?POLY))/i,knee:true},
- {k:'ktib_ti',n:'Knee — tibial, titanium / oxidised zirconium',c:26708,re:/(?=.*TIBIA)(?=.*(TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM))/i,knee:true},
- {k:'ktib',n:'Knee — tibial component / tray, cobalt chromium / other',c:18689,re:/TIBIA/i,knee:true},
+ {k:'ktrayins_m',n:'Knee — tibial tray + insert single unit (metal tray)',c:29200,re:/(?=.*TRAY)(?=.*INSERT)(?=.*(METAL|COCR|TITANIUM))/i,knee:true},
+ {k:'ktrayins',n:'Knee — tibial tray + insert single unit (all-poly)',c:14256,re:/(?=.*TRAY)(?=.*INSERT)|ALL.?POLY/i,knee:true},
+ {k:'ktib_ti',n:'Knee — tibial, titanium / oxidised zirconium',c:26708,re:/^(?!.*INSERT)(?=.*TIBIA)(?=.*(TITANIUM|OXINIUM|OXIDI[SZ]ED|ZIRCONIUM))/i,knee:true},
+ {k:'ktib',n:'Knee — tibial component / tray, cobalt chromium / other',c:18689,re:/^(?!.*INSERT).*TIBIA/i,knee:true},
  {k:'kins',n:'Knee — articulating surface / insert',c:10505,re:/INSERT|ARTICULAT|BEARING|POLY.?ETHYLENE/i,knee:true},
  {k:'kpat',n:'Knee — patella',c:4499,re:/PATELLA/i,knee:true}
 ];
@@ -243,7 +247,10 @@ function implantCeil(desc,ctx,over){
   const D=String(desc||'').toUpperCase();const T=IMPLANT_CEIL.map(r=>Object.assign({},r,over&&over[r.k]!=null&&over[r.k]!==''?{c:+over[r.k]}:{}));
   if(/STENT|SCAFFOLD|\bBVS\b/.test(D)&&!NOT_CORONARY.test(D)){const m=T.find(r=>r.stent&&r.re.test(D));if(m) return m;
     if(/CORONARY|PTCA|\bPCI\b|\bDES\b/.test(D+' '+ctx)) return Object.assign({},T.find(r=>r.k==='des'),{guess:true});return null;}
-  if(/KNEE|\bTKR\b|\bTKA\b|ARTHROPLASTY/.test(D+' '+ctx)&&/FEMORAL|TIBIA|PATELLA|INSERT|ARTICULAT|BEARING|POLY.?ETHYLENE/.test(D)&&!/SCREW|CEMENT|BONE|HIP|ACETAB|STEM\b/.test(D)) return T.find(r=>r.knee&&r.re.test(D))||null;
+  const kneeCtx=/KNEE|\bTKR\b|\bTKA\b|ARTHROPLASTY/.test(D+' '+ctx);
+  if(kneeCtx&&!/SCREW|CEMENT|BONE|HIP|ACETAB|STEM\b|SHOULDER|ELBOW|WRIST|DRAPE|BLADE|SAW|TOURNIQUET|BANDAGE|GLOVE/.test(D)){
+    if(/FEMORAL|TIBIA|PATELLA|INSERT|ARTICULAT|BEARING|POLY.?ETHYLENE/.test(D)) return T.find(r=>r.knee&&!r.set&&r.re.test(D))||null;
+    if(/(KNEE|\bTKR\b|\bTKA\b).*(IMPLANT|SET|SYSTEM|PROSTHES|KIT|JOINT)|(IMPLANT|PROSTHES).*(KNEE|\bTKR\b)/.test(D)) {const m=T.find(r=>r.set&&r.re.test(D));return Object.assign({},m,{set:true,guess:m.k==='kset'&&!/COBALT|COCR|CO.?CR|CHROM/.test(D)});}}
   return null;
 }
 const PKG_INC_HARD=/ANAESTH|ANESTH|O\.?T\.? CHARGE|OPERATION THEATRE|THEATRE CHARGE|SURGEON|ASSISTANT SURG|CATH ?LAB|PROCEDURE ROOM|RECOVERY ROOM|PRE.?ANAES|\bPAC\b|SCRUB|DRAPE|OT CONSUM|PROCEDURE CHARGE|PROFESSIONAL CHARGE|PHYSICIAN FEE/i;
@@ -626,10 +633,10 @@ function runAudit(RATES,before,after,opt){
   // ---- implants & stents: eligible value = ceiling price + GST, or the billed rate, whichever is less ----
   const implantRows=[];
   {const gst=opt.implantGST!=null&&opt.implantGST!==''?+opt.implantGST:5;const ctx=A.filter(l=>l.isProc).map(l=>l.desc).join(' ')+' '+((after.head&&after.head.procedure)||'');
-    A.filter(l=>!l.isReturn&&l.qty>0&&!l.isProc&&!l.isConsult&&!/Procedure|Package|Professional|Surgery|Ward|Laborator|INVESTIGATION/i.test(l.section)&&(IMPLANT_RE.test(l.desc)||/IMPLANT/i.test(l.section)||/(KNEE|TKR).*(FEMORAL|TIBIA|PATELLA|INSERT)|(FEMORAL|TIBIA)L? (COMPONENT|TRAY)|PATELLA(R)? (COMPONENT|BUTTON)/i.test(l.desc))).forEach(l=>{const m=implantCeil(l.desc,ctx,opt.implantCeil);
+    A.filter(l=>!l.isReturn&&l.qty>0&&!l.isProc&&!l.isConsult&&!/Procedure|Package|Professional|Surgery|Ward|Laborator|INVESTIGATION/i.test(l.section)&&(IMPLANT_RE.test(l.desc)||/IMPLANT/i.test(l.section)||/(KNEE|TKR|TKA).*(FEMORAL|TIBIA|PATELLA|INSERT|IMPLANT|SET|SYSTEM|PROSTHES)|(FEMORAL|TIBIA)L? (COMPONENT|TRAY)|PATELLA(R)? (COMPONENT|BUTTON)|(IMPLANT|PROSTHES).*(KNEE|TKR)/i.test(l.desc))).forEach(l=>{const m=implantCeil(l.desc,ctx,opt.implantCeil);
       const elig=m?Math.round(m.c*(1+gst/100)*100)/100:null;const per=elig!=null?Math.min(l.rate,elig):l.rate;const ex=elig!=null&&l.rate>elig+0.5?(l.rate-elig)*l.qty:0;
       implantRows.push({line:l,date:l.date,desc:l.desc,qty:l.qty,rate:l.rate,amount:l.amount,type:m?m.n:'No national ceiling — invoice / CGHS rate applies',ceil:m?m.c:null,gst,elig,eligAmt:Math.round(per*l.qty*100)/100,excess:Math.round(ex*100)/100,guess:!!(m&&m.guess)});
-      if(ex>0) add(l,'Disallow','Implant above ceiling — patient payable',`${l.desc}: billed ₹${l.rate.toFixed(2)} per unit; eligible ${m.n} ceiling ₹${m.c.toLocaleString('en-IN')} + ${gst}% GST = ₹${elig.toLocaleString('en-IN')}. Excess ₹${ex.toFixed(2)} is PATIENT PAYABLE (not payable by ${INS?'the insurer':'CGHS / the organisation'})${m.guess?' — stent type not stated, DES ceiling used; check the sticker':''}`,ex,{np:{k:'NME',item:'Implant above ceiling price'},patientPay:true});
+      if(ex>0) add(l,'Disallow','Implant above ceiling — patient payable',`${l.desc}: billed ₹${l.rate.toFixed(2)} per unit; eligible ${m.n} ceiling ₹${m.c.toLocaleString('en-IN')} + ${gst}% GST = ₹${elig.toLocaleString('en-IN')}. Excess ₹${ex.toFixed(2)} is PATIENT PAYABLE (not payable by ${INS?'the insurer':'CGHS / the organisation'})${m.guess?(m.set?' — implant material not stated, cobalt-chromium set ceiling used; check the sticker':' — stent type not stated, DES ceiling used; check the sticker'):''}`,ex,{np:{k:'NME',item:'Implant above ceiling price'},patientPay:true});
       else if(!m) add(l,'Review','Implant: check invoice',`${l.desc}: no national ceiling price — pay the purchase invoice${INS?' / insurer tariff':' / CGHS ceiling'}, whichever is less; match the invoice and sticker`,0);});}
   // per-day duplicates
   const perDay={};
@@ -1275,9 +1282,11 @@ let IMPL={gst:5,c:{}};try{const v=JSON.parse(localStorage.getItem('implCeil')||'
 function implHTML(){
   const R=S.res,rows=R.implants||[];const tot=k=>rows.reduce((s,r)=>s+(r[k]||0),0);
   return `<h3 style="font-size:15px;margin:22px 0 6px">Implants &amp; stents — eligible value</h3><div class="note">Every stent and implant on the bill, checked against the national ceiling price (NPPA) plus GST. <b>Eligible value = ceiling + GST, or the billed rate, whichever is less.</b> Anything billed above it is <b>patient payable</b>: it is taken off the claim and shown under "collect from patient". Implants with no national ceiling (coils, valves, plates, IOLs, pacemakers…) are paid at the purchase invoice${R.o.mode==='ins'?' / insurer tariff':' / CGHS ceiling'}, whichever is less — match them with the invoice and sticker in the docket.</div>
+  ${rows.some(r=>/Knee|TKR/.test(r.type))||(R.procs||[]).some(l=>/KNEE.*(REPLACE|ARTHROPLAST)|\bTKR\b|\bTKA\b/i.test(l.desc)||/^OR(089|112|113)$/.test(l.code||''))?`<div class="note" style="border-left:4px solid var(--blue,#0f5c8c)"><b>TKR (corporate / CGHS):</b> the TKR package (OR089 primary, OR112 / OR113 revision) does <b>not</b> include the implant. The implant is paid on top at the NPPA ceiling + GST or the invoice, whichever is less. One knee implant set (with 5% GST, max ${IMPL.gst!==5?'— GST changed in table':''}):
+   cobalt chromium <b>${inr(60192*1.05)}</b> · high-flex <b>${inr(62139*1.05)}</b> · titanium / oxidised zirconium <b>${inr(84326*1.05)}</b> · revision <b>${inr(125345*1.05)}</b>. Bilateral = two sets. Bone cement, screws and instruments are not under the ceiling. Above the ceiling = patient payable.</div>`:''}
   ${rows.length?`<div class="kpis" style="margin:8px 0 12px"><div class="kpi"><div class="l">Implants billed</div><div class="v">${inr(tot('amount'))}</div></div><div class="kpi grn"><div class="l">Eligible value</div><div class="v">${inr(tot('eligAmt'))}</div></div><div class="kpi ${tot('excess')?'red':'grn'}"><div class="l">Patient payable (above ceiling)</div><div class="v">${inr(tot('excess'))}</div></div></div>
   <table><tr><th>Date</th><th>Item billed</th><th>Ceiling category</th><th class="n">Qty</th><th class="n">Billed rate</th><th class="n">Ceiling (ex GST)</th><th class="n">Eligible / unit (with GST)</th><th class="n">Eligible amount</th><th class="n">Patient payable</th></tr>
-  ${rows.map(r=>`<tr><td>${fmtD(r.date)}</td><td>${esc(r.desc)}</td><td>${esc(r.type)}${r.guess?' <span class="pill p-rev">type not stated — DES used</span>':''}</td><td class="n">${r.qty}</td><td class="n">${inr(r.rate)}</td><td class="n">${r.ceil!=null?inr(r.ceil):'—'}</td><td class="n">${r.elig!=null?inr(r.elig):'invoice'}</td><td class="n">${inr(r.eligAmt)}</td><td class="n">${r.excess?'<b style="color:var(--red)">'+inr(r.excess)+'</b>':''}</td></tr>`).join('')}</table>`:'<p class="muted">No stents or implants found on this bill.</p>'}
+  ${rows.map(r=>`<tr><td>${fmtD(r.date)}</td><td>${esc(r.desc)}</td><td>${esc(r.type)}${r.guess?` <span class="pill p-rev">${/TKR/.test(r.type)?'material not stated — CoCr set used, check sticker':'type not stated — DES used'}</span>`:''}</td><td class="n">${r.qty}</td><td class="n">${inr(r.rate)}</td><td class="n">${r.ceil!=null?inr(r.ceil):'—'}</td><td class="n">${r.elig!=null?inr(r.elig):'invoice'}</td><td class="n">${inr(r.eligAmt)}</td><td class="n">${r.excess?'<b style="color:var(--red)">'+inr(r.excess)+'</b>':''}</td></tr>`).join('')}</table>`:'<p class="muted">No stents or implants found on this bill.</p>'}
   <details style="margin-top:14px"><summary><b>Ceiling price table</b> — edit when NPPA revises prices (saved in this browser)</summary>
   <p class="muted">Coronary stents: NPPA, w.e.f. 01.04.2026. Knee implants: NPPA ceiling (2017 + 10% allowed), extended to 15.01.2027. Prices exclude GST.</p>
   <label>GST % on implants <input type="number" id="im-gst" value="${IMPL.gst}" step="0.5" style="width:80px"></label>
