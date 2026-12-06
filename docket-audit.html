@@ -292,7 +292,7 @@ function runAudit(RATES,before,after,opt){
   const findings=[];let fid=0;
   const add=(line,sev,rule,msg,deduct,extra)=>findings.push(Object.assign({id:++fid,line,sev,rule,msg,deduct:Math.max(0,Math.round(deduct*100)/100),apply:sev==='Disallow'},extra||{}));
   const A=after?after.items:[],B=before?before.items:[];
-  const icuDates=new Set(A.filter(l=>l.code==='CC001'||(/ICU|CCU|HDU/i.test(l.desc)&&/Ward/i.test(l.section))).map(l=>l.date));
+  const icuDates=new Set(A.filter(l=>l.code==='CC001'||(/ICU|CCU|HDU/i.test(l.desc)&&/Ward|Room|Bed/i.test(l.section))).map(l=>l.date));
   const hasProc=A.some(l=>/Procedure|Package|Surgery/i.test(l.section));
   const procDates=new Set(A.filter(l=>/Procedure|Package|Surgery/i.test(l.section)).map(l=>l.date));
 
@@ -572,9 +572,11 @@ function runAudit(RATES,before,after,opt){
     for(const d of all){
       const lines=A.filter(l=>l.date===d&&l.isConsult&&!l.isReturn);
       const tot=lines.reduce((s,l)=>s+l.qty,0);
-      if(tot>need){
-        lines.slice(need).forEach(l=>add(l,'Disallow','Visits per day',`${tot} consultations billed on ${d}; management rule is ${need} per day`,l.amount));
-      }else if(tot<need){
+      // TPA / insurance: 2 visits only on ICU days, 1 on ward days, never add short visits
+      const icuD=INS&&icuDates.has(d);const lim=INS?(icuD?need:Math.min(need,+opt.insWardVisits||1)):need;
+      if(tot>lim){
+        let left=lim;lines.forEach(l=>{if(left>=l.qty){left-=l.qty;return;}const ex=l.qty-left;left=0;add(l,'Disallow','Visits per day',`${tot} consultations billed on ${d}; ${INS?(icuD?'ICU day — TPA allows '+lim:'ward day — TPA allows '+lim+' (2 only on ICU days)'):'management rule is '+lim} per day`,ex*l.rate||l.amount);});
+      }else if(!INS&&tot<need){
         const miss=need-tot;
         const pseudo={idx:-1,date:d,section:'Consultation Charges',sub:'',code:'CN002',desc:`Consultation short-billed (${tot} of ${need})`,qty:miss,rate:cRate,amount:0,isConsult:true,isPharm:false,isReturn:false,pseudo:true};
         findings.push({id:++fid,line:pseudo,sev:'Under-billed',rule:'Visits per day',msg:`Only ${tot} consultation(s) billed on ${d}; management rule is ${need} per day — add ${miss} × ₹${cRate}`,deduct:0,add:miss*cRate,apply:true});

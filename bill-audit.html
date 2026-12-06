@@ -16,7 +16,7 @@ header{background:var(--pri);color:#fff;padding:14px 24px}header h1{margin:0;fon
 main{max-width:1320px;margin:0 auto;padding:18px 20px 60px}
 .grid3{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}@media(max-width:1000px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.grid3{grid-template-columns:1fr}}
 .modes{display:flex;background:rgba(255,255,255,.15);border-radius:9px;padding:3px}.mode{background:none;color:#fff;font-weight:600;padding:7px 14px;border-radius:7px}.mode.on{background:#fff;color:var(--pri)}
-.settings .ins{display:none}.mode-ins .settings .cg{display:none}.mode-ins .settings .ins{display:flex}
+.settings .ins{display:none}.mode-ins .settings .cg{display:none}.mode-ins .settings .ins{display:flex}.inst{display:none}.mode-ins .inst{display:inline}.mode-ins .cgt{display:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .drop{border:2px dashed #b9c4cf;border-radius:10px;padding:16px;text-align:center;cursor:pointer;background:#fafcfd;transition:.15s;min-height:132px;display:flex;flex-direction:column;justify-content:center;gap:4px}
 .drop:hover,.drop.over{border-color:var(--pri);background:var(--pri2)}.drop b{font-size:14px}.drop .st{font-size:12px;color:var(--mut)}.drop.ok{border-style:solid;border-color:var(--grn);background:var(--grn2)}
@@ -69,7 +69,7 @@ pre.raw{max-height:340px;overflow:auto;background:#f6f8fa;padding:10px;font-size
  <label class="cg">City tier<select id="o-tier"><option value="I">Tier I (X)</option><option value="II" selected>Tier II (Y) — Visakhapatnam</option><option value="III">Tier III (Z)</option></select></label>
  <label class="cg">Hospital<select id="o-col"><option value="0">Non-NABH</option><option value="1" selected>NABH</option><option value="2">Super speciality</option></select></label>
  <label class="cg">Ward eligibility<select id="o-ward"><option value="general">General ward</option><option value="semi" selected>Twin sharing / Semi-private</option><option value="private">Single room / Private</option></select></label>
- <label>Consultations to bill per day<input type="number" id="o-max" value="2" min="0" style="width:90px"></label>
+ <label><span class="cgt">Consultations to bill per day</span><span class="inst">ICU-day visits allowed (ward days: 1)</span><input type="number" id="o-max" value="2" min="0" style="width:90px"></label>
  <label class="cg" style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="o-strict"> Deduct items inside the package period (strict CGHS)</label>
  <label class="ins">Insurer / TPA<input type="text" id="i-name" placeholder="e.g. Star Health / Medi Assist" style="width:190px"></label>
  <label class="ins">Sum insured ₹<input type="number" id="i-si" style="width:110px"></label>
@@ -320,7 +320,7 @@ function runAudit(RATES,before,after,opt){
   const findings=[];let fid=0;
   const add=(line,sev,rule,msg,deduct,extra)=>findings.push(Object.assign({id:++fid,line,sev,rule,msg,deduct:Math.max(0,Math.round(deduct*100)/100),apply:sev==='Disallow'},extra||{}));
   const A=after?after.items:[],B=before?before.items:[];
-  const icuDates=new Set(A.filter(l=>l.code==='CC001'||(/ICU|CCU|HDU/i.test(l.desc)&&/Ward/i.test(l.section))).map(l=>l.date));
+  const icuDates=new Set(A.filter(l=>l.code==='CC001'||(/ICU|CCU|HDU/i.test(l.desc)&&/Ward|Room|Bed/i.test(l.section))).map(l=>l.date));
   const hasProc=A.some(l=>/Procedure|Package|Surgery/i.test(l.section));
   const procDates=new Set(A.filter(l=>/Procedure|Package|Surgery/i.test(l.section)).map(l=>l.date));
 
@@ -600,9 +600,11 @@ function runAudit(RATES,before,after,opt){
     for(const d of all){
       const lines=A.filter(l=>l.date===d&&l.isConsult&&!l.isReturn);
       const tot=lines.reduce((s,l)=>s+l.qty,0);
-      if(tot>need){
-        lines.slice(need).forEach(l=>add(l,'Disallow','Visits per day',`${tot} consultations billed on ${d}; management rule is ${need} per day`,l.amount));
-      }else if(tot<need){
+      // TPA / insurance: 2 visits only on ICU days, 1 on ward days, never add short visits
+      const icuD=INS&&icuDates.has(d);const lim=INS?(icuD?need:Math.min(need,+opt.insWardVisits||1)):need;
+      if(tot>lim){
+        let left=lim;lines.forEach(l=>{if(left>=l.qty){left-=l.qty;return;}const ex=l.qty-left;left=0;add(l,'Disallow','Visits per day',`${tot} consultations billed on ${d}; ${INS?(icuD?'ICU day — TPA allows '+lim:'ward day — TPA allows '+lim+' (2 only on ICU days)'):'management rule is '+lim} per day`,ex*l.rate||l.amount);});
+      }else if(!INS&&tot<need){
         const miss=need-tot;
         const pseudo={idx:-1,date:d,section:'Consultation Charges',sub:'',code:'CN002',desc:`Consultation short-billed (${tot} of ${need})`,qty:miss,rate:cRate,amount:0,isConsult:true,isPharm:false,isReturn:false,pseudo:true};
         findings.push({id:++fid,line:pseudo,sev:'Under-billed',rule:'Visits per day',msg:`Only ${tot} consultation(s) billed on ${d}; management rule is ${need} per day — add ${miss} × ₹${cRate}`,deduct:0,add:miss*cRate,apply:true});
@@ -959,7 +961,7 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m)
 setMode(MODE);
 $('run').onclick=()=>{S.procOrder={};S.procCode={};run();};
 
-function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
+function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
 function run(){
   // fresh copies so per-run annotations reset
   const clone=b=>b?{head:b.head,items:b.items.map(l=>Object.assign({},l,{cghs:undefined,suggest:undefined,base:undefined,isProc:undefined,order:undefined,pkgDays:undefined}))}:null;
