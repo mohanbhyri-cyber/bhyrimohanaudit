@@ -87,6 +87,9 @@ function parseBill(lines){
   head.consultant=g(/Consultant\s*:?\s*(Dr\.?\s*[A-Z][A-Z .]+?)(?:\s+Department|\s*:|\n)/i);
   head.doa=g(/(?:Admitted Dt|Date Of Admission)[^\d]{0,40}(\d{1,2}-[A-Za-z]{3}-\d{2,4})/i);
   head.dod=g(/Discharge Dt\s*:?\s*(\d{1,2}-[A-Za-z]{3}-\d{2,4})/i);
+  const dt=re=>{const m=all.match(re);return m?{d:m[1],t:m[2]||'',ap:m[3]||''}:null};
+  head.doaT=dt(/(?:Admitted Dt|Date Of Admission)[^\d]{0,40}(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(\d{1,2}:\d{2})\s*([AP]M)?/i);
+  head.dodT=dt(/(?:Discharge Dt|Date Of Discharge)[^\d]{0,40}(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(\d{1,2}:\d{2})\s*([AP]M)?/i);
   head.age=g(/(\d+Y\(s\)\s*\/\s*(?:Male|Female))/i);
   head.relation=g(/Relationship\s*:?\s*([A-Za-z]+)/);
   head.empNo=g(/Employee No\s*[: ]*\s*(\d+)/);
@@ -245,6 +248,8 @@ const IRDA=[
  {k:'L1',item:'Certificates, medical records, photocopies',re:/CERTIFICATE|MEDICAL RECORD|PHOTOCOP|RECORD CHARGE/i},
  {k:'L1',item:'Walking aids, wheelchair, splints, collars, braces, slings, binders (unless surgery-specific)',re:/WALKING AID|WALKER|CRUTCH|WHEEL ?CHAIR|\bSPLINT|CERVICAL COLLAR|EYELET COLLAR|ARM ?SLING|\bSLINGS?\b|KNEE BRACE|KNEE IMMOBILI|LUMBO ?SACRAL|DIABETIC FOOT|AMBULANCE (COLLAR|EQUIP)|CREPE BANDAGE/i,sev:'Review',note:'payable only where the surgery needs it (e.g. belt / binder after spine or abdominal surgery)'},
  {k:'L1',item:'Home-use devices: spacer, spirometer, nebuliser kit, steam inhaler, thermometer, kidney tray, ounce glass, urometer',re:/SPACER|SPIROMETER|NEBULI[SZ](ER|ATION) KIT|STEAM INHAL|THERMOMETER|KIDNEY TRAY|OUNCE GLASS|UROMETER|URINE JUG|PAN CAN|TROLL(E)?Y COVER/i},
+ {k:'L1',item:'Take-home / discharge medicines',re:/DISCHARGE MED|TAKE ?HOME|\bTTO\b|ON DISCHARGE/i},
+ {k:'L1',item:'Blood grouping & cross-matching of donors',re:/DONOR.{0,20}(GROUP|CROSS|SCREEN)|(GROUP|CROSS).{0,20}DONOR/i},
  {k:'L1',item:'Private nurse, sugar-free tablets, kits without details (ortho / recovery kit)',re:/PRIVATE NURS|SUGAR ?FREE|ORTHO ?KIT|RECOVERY KIT/i},
  {k:'L1',item:'Leggings / pelvic traction belt / nimbus, air or water bed (conditional)',re:/LEGGING|PELVIC TRACTION|NIMBUS|AIR ?BED|WATER ?BED|ALPHA ?BED/i,sev:'Review',note:'payable only for varicose-vein surgery / PIVD traction / long ICU stay'},
  {k:'L2',item:'Housekeeping, AC, HVAC, luxury tax, documentation, file opening, admin, discharge, visitor pass, misc. charges',re:/HOUSE ?KEEP|AIR CONDITION|\bA\.?C\.? CHARGE|HVAC|LUXURY TAX|DOCUMENTATION|ADMINISTRATIVE|FILE (OPENING|CHARGE)|DISCHARGE (PROCEDURE|CHARGE)|DAILY CHART|DIABETIC CHART|ENTRANCE PASS|VISITOR|INCIDENTAL|MISC(ELLANEOUS)? CHARGE|IDENTIFICATION BAND|NAME TAG/i},
@@ -451,6 +456,44 @@ function runAudit(RATES,before,after,opt){
       if(q>allowed) findings.push({id:++fid,line:pos[0],sev:'Disallow',rule:'IRDAI quantity limit',msg:`${label}: ${q} billed, ${allowed} allowed (${why}) [IRDAI List I]`,deduct:Math.round((q-allowed)*rate*100)/100,apply:true});};
     qtyRule(/ECG ELECTRODE/i,5*Math.max(1,icuDays+pl.length),'ECG electrodes',`up to 5 per ICU day / OT session: ${icuDays} ICU day(s), ${pl.length} procedure(s)`);
     qtyRule(/VASOFIX|IV CANNULA.*SAFETY/i,3+Math.max(0,stay-2),'Vasofix safety cannula',`3 in the first 48 hours, then 1 per 24 hours over ${stay} day(s)`);
+    // ---- policy checks (insurance) ----
+    const toMin=o=>{if(!o) return null;const d=normDate(o.d);if(!d||!o.t) return null;let [hh,mm]=o.t.split(':').map(Number);if(/PM/i.test(o.ap)&&hh<12) hh+=12;if(/AM/i.test(o.ap)&&hh===12) hh=0;return new Date(d+'T00:00:00Z').getTime()/6e4+hh*60+mm;};
+    const hd=after.head||{};const a0=toMin(hd.doaT),a1=toMin(hd.dodT);
+    if(a0!=null&&a1!=null&&a1>a0){const hrs=(a1-a0)/60;if(hrs<24&&!pl.length&&A.length){const P0={idx:-3,date:'',desc:'Hospital stay',code:'',qty:0,rate:0,amount:0,section:'Policy',sub:''};findings.push({id:++fid,line:P0,sev:'Review',rule:'Stay under 24 hours',msg:`Stay of ${hrs.toFixed(1)} hours with no procedure billed — IRDAI needs 24 hours of hospitalisation unless it is a listed day-care procedure`,deduct:0,apply:false});}}
+    const txt=A.filter(l=>!l.isPharm||l.isProc).map(l=>l.desc).join(' | ')+' | '+(hd.procedure||'');
+    const POL=[
+     ['Possible policy exclusion','Cosmetic / aesthetic treatment',/COSMETIC|AESTHETIC|LIPOSUCTION|HAIR TRANSPLANT|BREAST AUGMENT|ABDOMINOPLASTY/i],
+     ['Possible policy exclusion','Infertility / assisted reproduction',/\bIVF\b|INFERTILITY|\bICSI\b|\bIUI\b|STERILITY/i],
+     ['Possible policy exclusion','Obesity / bariatric surgery (covered only under set conditions)',/BARIATRIC|OBESITY|SLEEVE GASTRECTOMY|GASTRIC BYPASS/i],
+     ['Possible policy exclusion','De-addiction / substance abuse',/DE-?ADDICTION|SUBSTANCE ABUSE|ALCOHOL WITHDRAWAL/i],
+     ['Possible policy exclusion','Rest cure / rehabilitation',/REST CURE|REHABILITATION|NATUROPATHY/i],
+     ['Possible policy exclusion','Dental treatment (payable only after an accident or as an inpatient)',/DENTAL|TOOTH EXTRACTION|ROOT CANAL|SCALING/i],
+     ['Waiting-period ailment','Cataract (waiting period, and often a per-eye sub-limit)',/CATARACT|PHACO|\bSICS\b/i],
+     ['Waiting-period ailment','Hernia',/HERNI/i],
+     ['Waiting-period ailment','Joint replacement',/JOINT REPLACEMENT|ARTHROPLASTY|\bTKR\b|\bTHR\b|KNEE REPLACEMENT|HIP REPLACEMENT/i],
+     ['Waiting-period ailment','Piles / fistula / fissure',/PILES|HAEMORRHOID|HEMORRHOID|FISTULA|FISSURE/i],
+     ['Waiting-period ailment','Gallbladder / kidney stones',/CHOLECYSTECTOMY|GALL ?BLADDER|CALCUL|LITHOTRIPSY|URETEROSCOP|\bPCNL\b|\bRIRS\b/i],
+     ['Waiting-period ailment','Hysterectomy / fibroids',/HYSTERECTOMY|FIBROID|MYOMECTOMY/i],
+     ['Waiting-period ailment','ENT: tonsils, sinus, nasal septum',/TONSILLECTOMY|ADENOIDECTOMY|\bFESS\b|SEPTOPLASTY|SINUS SURGERY/i],
+     ['Waiting-period ailment','Prostate (BPH)',/\bTURP\b|PROSTATECTOMY|\bBPH\b/i],
+     ['Waiting-period ailment','Varicose veins / hydrocele',/VARICOSE|HYDROCELE/i],
+     ['Modern treatment (sub-limit)','Robotic surgery',/ROBOTIC/i],
+     ['Modern treatment (sub-limit)','Immunotherapy / monoclonal antibodies',/IMMUNOTHERAPY|MONOCLONAL|RITUXIMAB|TRASTUZUMAB|BEVACIZUMAB|PEMBROLIZUMAB|NIVOLUMAB/i],
+     ['Modern treatment (sub-limit)','Intravitreal injections',/INTRA.?VITREAL|RANIBIZUMAB|AFLIBERCEPT|BEVACIZUMAB.*EYE/i],
+     ['Modern treatment (sub-limit)','Stem cell therapy',/STEM CELL/i],
+     ['Modern treatment (sub-limit)','Deep brain stimulation',/DEEP BRAIN/i],
+     ['Modern treatment (sub-limit)','Balloon sinuplasty / bronchial thermoplasty / HIFU / prostate vaporisation',/SINUPLASTY|THERMOPLASTY|\bHIFU\b|VAPORI[SZ]ATION|HOLMIUM|GREEN LASER/i],
+     ['Modern treatment (sub-limit)','Uterine artery embolisation',/UTERINE ARTERY EMBOLI/i],
+     ['Modern treatment (sub-limit)','Oral chemotherapy',/ORAL CHEMO/i]];
+    for(const [rule,item,re] of POL){ if(!re.test(txt)) continue; const l=A.find(x=>re.test(x.desc))||{idx:-3,date:'',desc:hd.procedure||'Procedure',code:'',qty:0,rate:0,amount:0,section:'Policy',sub:''};
+      findings.push({id:++fid,line:l,sev:'Review',rule,msg:`${item} — ${rule==='Possible policy exclusion'?'check the policy exclusions before submitting':rule==='Waiting-period ailment'?'check the policy start date, waiting period and any sub-limit':'check the policy sub-limit for this modern treatment (IRDAI list)'}`,deduct:0,apply:false}); }
+    // room and ICU on the same day
+    for(const d of days){const rl=A.filter(l=>l.date===d&&!l.isReturn&&isRoomLine(l));if(rl.some(l=>isICUdesc(l.desc))&&rl.some(l=>!isICUdesc(l.desc))){const room=rl.filter(l=>!isICUdesc(l.desc)).sort((a,b)=>a.amount-b.amount)[0];add(room,'Review','Room and ICU same day',`Ward room and ICU both charged on ${d}; insurers pay one accommodation per day`,room.amount);}}
+    // ambulance
+    A.filter(l=>!l.isReturn&&/AMBULANCE/i.test(l.desc)&&!l.isPharm).forEach(l=>add(l,'Review','Ambulance',`Ambulance ₹${l.amount.toFixed(2)} — payable up to the policy's ambulance limit`,0));
+    // pharmacy on discharge day
+    const dodD=normDate(hd.dod||'');if(dodD){const ph=A.filter(l=>l.isPharm&&l.date===dodD);const net=ph.reduce((s,l)=>s+l.amount,0);const pos=ph.find(l=>!l.isReturn&&l.amount>0);
+      if(net>2000&&pos) add(pos,'Review','Discharge-day pharmacy',`₹${net.toFixed(2)} of medicines issued on the discharge day — check none are take-home medicines (not payable)`,0);}
     // proportionate deduction on associated medical expenses (not ICU, pharmacy, consumables, implants, diagnostics)
     if(opt.insProp!==false){
       const diag=l=>/INVESTIGATION|Laborator|Radiolog|Diagnost|Lab /i.test(l.section)||/^(LB|RI|CI|NI|PI|OI|EI|GI|NM|CA|DI)\d/.test(l.code||'');
@@ -480,7 +523,7 @@ function runAudit(RATES,before,after,opt){
     // high-value single lines that are not procedures / implants / room
     A.filter(l=>!l.isReturn&&l.amount>=10000&&!l.isProc&&!IMPLANT_RE.test(l.desc)&&!/ICU|ROOM|WARD|PACKAGE/i.test(l.desc)).forEach(l=>add(l,'Review','High-value item',`₹${l.amount.toFixed(2)} on one line — check the indication, order and (for drugs) the batch / invoice`,0));
     // zero or negative rates on positive lines
-    A.filter(l=>!l.isReturn&&l.qty>0&&l.rate<=0).forEach(l=>add(l,'Review','Zero-rate line',`${l.desc} billed with rate ₹${l.rate}`,0));
+    A.filter(l=>!l.isReturn&&l.qty>0&&l.rate<=0&&!/Package/i.test(l.section)&&!/INCLUDED|PACKAGE/i.test(l.desc+' '+l.sub)).forEach(l=>add(l,'Review','Zero-rate line',`${l.desc} billed with rate ₹${l.rate}`,0));
   }
   // per-day duplicates
   const perDay={};
