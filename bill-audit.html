@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796581892";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796614243";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -880,12 +880,27 @@ function docketAudit(pages,after,before,res,opt){
       noRep.push(L);out.findings.push({line:L,sev:'Review',rule:'Docket: report pending',remark:status==='Date mismatch'?'Report date mismatch':'Report pending',msg:`${status==='Date mismatch'?'Report date mismatch':'Report pending'} — ${g.desc} (qty ${qty}, ₹${amt.toFixed(2)}): ${why}`,deduct:pAmt,apply:false});}}
   const okT=out.tests.filter(t=>t.status==='Report found').length;
   out.checks.push({what:'Billed test reports verified',status:out.tests.length&&okT<out.tests.length?'Check':'OK',detail:out.tests.length?`${okT} of ${out.tests.length} billed tests have a matching report${noRep.length?` — pending / mismatch: ${out.tests.filter(t=>t.status!=='Report found').slice(0,8).map(t=>t.test).join(', ')}${noRep.length>8?'…':''}`:''}`:'no tests billed'});
-  // pharmacy / consumable items above ₹1,000 (total per item across the stay) need the pouch / invoice
-  const bigM=new Map();A.filter(l=>l.isPharm&&!IMPLANT_RE.test(l.desc)).forEach(l=>{const k=l.desc;const e=bigM.get(k)||{line:l,amt:0,qty:0};e.amt+=l.isReturn?-Math.abs(l.amount):l.amount;e.qty+=l.isReturn?-Math.abs(l.qty):l.qty;bigM.set(k,e);});
-  const big=[...bigM.values()].filter(e=>e.amt>1000);
-  const noPh=big.filter(e=>{const k=key(e.line.desc);return !k.length||!k.every(w=>pharmText.includes(w));});
-  if(big.length){out.checks.push({what:'Pouch / invoice for pharmacy items above ₹1,000',status:noPh.length?'Check':'OK',detail:noPh.length?`Pouch / invoice pending for ${noPh.length} of ${big.length} item(s): ${noPh.map(e=>e.line.desc).join(', ')}`:`${big.length} item(s) above ₹1,000 — all pouches / invoices found`});
-    noPh.forEach(e=>out.findings.push({line:e.line,sev:'Review',rule:'Docket: pouch / invoice pending',remark:'Pouch / invoice pending',msg:`Pouch / invoice pending — ${e.line.desc}: qty ${+e.qty.toFixed(2)}, ₹${e.amt.toFixed(2)} (above ₹1,000) not found in the pharmacy bills / pouches`,deduct:e.amt,apply:false}));}
+  // ---- reverse check: every test REPORT in the docket should have a billed test ----
+  {const NICE={CBP:'CBP / CBC',LFT:'LFT',RFT:'RFT / KFT',ELECTROLYTE:'Electrolytes',RBS:'RBS (random blood sugar)',FBS:'FBS',GRBS:'GRBS',PT:'PT / INR',APTT:'APTT',ABG:'ABG',CRP:'CRP',CULTURE:'Culture & sensitivity',URINE:'Urine examination',GROUPING:'Blood group / cross-match',ECG:'ECG',ECHO:'2D Echo','X-RAY':'X-ray',CT:'CT scan',MRI:'MRI',USG:'Ultrasound',DOPPLER:'Doppler',LIPID:'Lipid profile',THYROID:'Thyroid profile',HBA1C:'HbA1c',CALCIUM:'Calcium',MAGNESIUM:'Magnesium',PHOSPH:'Phosphorus',UREA:'Urea',CREATININE:'Creatinine',AMYLASE:'Amylase',LIPASE:'Lipase',TROP:'Troponin','D-DIMER':'D-dimer',PROCALCITONIN:'Procalcitonin',DENGUE:'Dengue',MALARIA:'Malaria',WIDAL:'Widal',HIV:'HIV',HBSAG:'HBsAg',HCV:'HCV',LACTATE:'Lactate',ALBUMIN:'Albumin',URIC:'Uric acid',SPUTUM:'Sputum','PERIPHERAL SMEAR':'Peripheral smear'};
+    const lbl=re=>{const r=re.source.split('|')[0].replace(/\\b|\\|\(\?:|\)|\?/g,'').replace(/A\?/g,'A').replace(/\.\?/g,'-').replace(/\./g,'-').trim();return NICE[r]||NICE[r.replace(/-/g,'')]||r;};
+    const billedT=A.filter(isTest).map(l=>String(l.desc).toUpperCase()).join('\n');out.reports=[];
+    for(const p of repPages){const found=SYN.filter(([b])=>b.test(p.T)).map(([b])=>b);
+      for(const b of found){const name=lbl(b);if(out.reports.some(r=>r.test===name&&r.pages.includes(p.n))) continue;
+        const ex=out.reports.find(r=>r.test===name);if(ex){ex.pages.push(p.n);ex.dates=[...new Set(ex.dates.concat(p.ds))];continue;}
+        out.reports.push({test:name,pages:[p.n],dates:p.ds.slice(),billed:b.test(billedT)});}}
+    const unb=out.reports.filter(r=>!r.billed);
+    if(out.reports.length) out.checks.push({what:'Test reports in docket matched to the bill',status:unb.length?'Check':'OK',detail:unb.length?`${unb.length} report(s) with no billed test: ${unb.map(r=>r.test+' (page '+r.pages.join(', ')+')').join('; ')}`:`${out.reports.length} report type(s) — all billed`});
+    unb.forEach(r=>out.findings.push({line:P,sev:'Review',rule:'Docket: report not billed',remark:'Report in docket — test not billed',msg:`${r.test} report on page ${r.pages.join(', ')}${r.dates.length?' dated '+r.dates.join(', '):''} but no matching test on the bill — check for missed billing or a report from an outside lab`,deduct:0,apply:false}));}
+  // ---- pouch / invoice for pharmacy items with SALE RATE (per unit) above the limit — and the billed rate must match it ----
+  const pLim=opt.pouchRate!=null&&opt.pouchRate!==''?+opt.pouchRate:1000;
+  const rateIn=(t,v)=>{const a=Math.abs(v);return [a.toFixed(2),a.toFixed(1),String(Math.round(a*100)/100),a.toLocaleString('en-IN',{minimumFractionDigits:2}),a.toLocaleString('en-US',{minimumFractionDigits:2})].some(x=>x&&t.includes(x));};
+  const phPages=(out.types.pharmacy||[]).map(n=>({n,T:((pages.find(p=>p.n===n)||{}).text||'').toUpperCase()}));
+  const pm=new Map();A.filter(l=>l.isPharm&&!l.isReturn&&l.rate>pLim&&!IMPLANT_RE.test(l.desc)).forEach(l=>{const k=l.desc+'|'+l.rate;const e=pm.get(k)||{line:l,desc:l.desc,rate:l.rate,qty:0,amt:0,dates:[]};e.qty+=l.qty;e.amt+=l.amount;if(!e.dates.includes(l.date)) e.dates.push(l.date);pm.set(k,e);});
+  out.pouch=[...pm.values()].map(e=>{const k=key(e.desc);const pg=phPages.filter(p=>k.length&&k.every(w=>p.T.includes(w)));const rateOk=pg.some(p=>rateIn(p.T,e.rate));
+    return Object.assign(e,{pages:pg.map(p=>p.n),rateOk,status:!pg.length?'Pouch / invoice pending':rateOk?'Matched':'Rate not on pouch / invoice'});});
+  const pBad=out.pouch.filter(e=>e.status!=='Matched');
+  if(out.pouch.length){out.checks.push({what:`Pouch / invoice for pharmacy items with sale rate above ₹${pLim.toLocaleString('en-IN')} per unit`,status:pBad.length?'Check':'OK',detail:pBad.length?pBad.map(e=>`${e.desc} @ ₹${e.rate}: ${e.status.toLowerCase()}`).join('; '):`${out.pouch.length} item(s) — pouch / invoice found and sale rate matches`});
+    pBad.forEach(e=>out.findings.push({line:e.line,sev:'Review',rule:e.status==='Pouch / invoice pending'?'Docket: pouch / invoice pending':'Docket: rate differs from pouch / invoice',remark:e.status,msg:e.status==='Pouch / invoice pending'?`Pouch / invoice pending — ${e.desc}: sale rate ₹${e.rate} per unit (above ₹${pLim}), qty ${e.qty}, ₹${e.amt.toFixed(2)} — no pouch or purchase invoice in the docket`:`Rate not matching — ${e.desc}: billed at ₹${e.rate} per unit, but this rate is not on the pouch / invoice (page ${e.pages.join(', ')}). Check MRP / invoice rate; excess over it is not payable.`,deduct:e.status==='Pouch / invoice pending'?e.amt:0,apply:false}));}
   // implants: each needs its purchase invoice AND its sticker (lot / ref / sterile label)
   const impPages=(out.types.implant||[]).map(n=>(pages.find(p=>p.n===n)||{}).text||'').map(t=>t.toUpperCase());
   const invPages=impPages.filter(t=>/TAX INVOICE|INVOICE NO|GSTIN|\bINVOICE\b/.test(t)),stkPages=impPages.filter(t=>/\bLOT\b|\bREF\b|STERILE|\bUDI\b|EXP(IRY)?\b|BATCH|\bSN\b|SERIAL/.test(t));
@@ -1553,6 +1568,10 @@ function pDocket(){
   <table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>${dk.checks.map(c=>`<tr><td>${esc(c.what)}</td><td>${st(c.status)}</td><td>${esc(c.detail)}</td></tr>`).join('')}</table>
   <h3 style="font-size:15px;margin:18px 0 6px">Billed test reports</h3>
   ${(dk.tests||[]).length?`<table><tr><th>Billed test</th><th>Billed date(s)</th><th class="n">Qty</th><th class="n">Amount</th><th>Report page(s)</th><th>Report date(s)</th><th>Status</th><th>Pending date(s)</th></tr>${dk.tests.slice().sort((a,b)=>(a.status==='Report found')-(b.status==='Report found')).map(t=>`<tr><td>${esc(t.test)}</td><td>${t.billedDates.map(fmtD).join(', ')}</td><td class="n">${t.qty}</td><td class="n">${inr(t.amount)}</td><td>${t.pages.join(', ')||'—'}</td><td>${t.reportDates.map(fmtD).join(', ')||(t.pages.length?'no date':'—')}</td><td>${t.status==='Report found'?pill('OK'):`<span class="pill ${t.status==='Report pending'?'p-dis':'p-rev'}">${t.status}</span>`}</td><td>${t.pendingDates.map(fmtD).join(', ')}</td></tr>`).join('')}</table>`:'<p class="muted">No tests in the bill.</p>'}
+  <h3 style="font-size:15px;margin:18px 0 6px">Reports in the docket → billed test</h3>
+  ${(dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Billed?</th></tr>${dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.billed?pill('OK'):'<span class="pill p-rev">Not billed — check</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified.</p>'}
+  <h3 style="font-size:15px;margin:18px 0 6px">Pouch / invoice — sale rate above ₹1,000 per unit</h3>
+  ${(dk.pouch||[]).length?`<table><tr><th>Item</th><th class="n">Qty</th><th class="n">Sale rate</th><th class="n">Amount</th><th>Page(s)</th><th>Status</th></tr>${dk.pouch.map(e=>`<tr><td>${esc(e.desc)}</td><td class="n">${e.qty}</td><td class="n">${inr(e.rate)}</td><td class="n">${inr(e.amt)}</td><td>${e.pages.join(', ')||'—'}</td><td>${e.status==='Matched'?pill('OK'):`<span class="pill ${/pending/.test(e.status)?'p-dis':'p-rev'}">${esc(e.status)}</span>`}</td></tr>`).join('')}</table>`:'<p class="muted">No pharmacy item with sale rate above ₹1,000 per unit.</p>'}
   <h3 style="font-size:15px;margin:18px 0 6px">Page map</h3>
   <table><tr><th class="n">Page</th><th>File</th><th>Document found</th><th>First line</th></tr>${dk.pages.map(p=>`<tr><td class="n">${p.n}</td><td class="muted">${esc((p.file||'').split('/').pop())}${p.fp>1?' · p'+p.fp:''}</td><td>${esc(p.types.join(', ')||'—')}</td><td class="muted">${esc(p.first.slice(0,110))}</td></tr>`).join('')}</table>
   <p class="muted">Docket findings (missing reports, pharmacy bills, invoices) are also listed in Findings, unticked. Tick them to deduct.</p>`;
