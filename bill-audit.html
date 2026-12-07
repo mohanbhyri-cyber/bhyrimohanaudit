@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796661126";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796661231";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -1460,6 +1460,7 @@ async function load(k,file){
 }
 ['o-scheme','o-tier','o-col','o-ward','o-max','o-strict','i-name','i-si','i-bal','i-room','i-roompct','i-icu','i-icupct','i-copay','i-ded','i-sub','i-appr','i-pkg','i-pkgd','i-prop','i-addon','i-pstart','i-pend','i-wait','i-cat','i-amb','i-acc'].forEach(id=>$(id).onchange=()=>{if(S.res) run();});
 let MODE='cghs';try{MODE=localStorage.getItem('audit_mode')||'cghs'}catch(e){}
+try{const qm=new URLSearchParams(location.search).get('mode');if(['cghs','ins','cash'].includes(qm)) MODE=qm;}catch(e){}
 const LABELS={cghs:{title:'CGHS Corporate Bill Audit',sub:'Upload the hospital bill before and after CGHS conversion → rate check, package rules, consultation visits per day, non-payable items, docket and checklist',mou:'CGHS rate list / MOU (PDF)',smou:'Built-in: CGHS rates O.M. 03.10.2025 (w.e.f. 13.10.2025), Tier I/II/III — upload only to replace',before:'Before-conversion bill (PDF)',sbefore:'Hospital IP approximate / final bill at hospital tariff',after:'After-conversion bill (PDF)',safter:'IP detailed corporate bill with CGHS codes'},
  cash:{title:'Cash Package Bill Audit',sub:'Upload the itemised (open) bill and the package bill → package found from code or name, priced for the room used, open bill split into included / extra / medicines, expected package bill, and the package bill checked against it',mou:'Package rate card',smou:'Built-in: 202 KIMS QNRI cash packages (no upload needed)',before:'Open bill — itemised (PDF)',sbefore:'Before conversion: hospital itemised bill at tariff',after:'Package bill (PDF)',safter:'After conversion: bill with the package charge — optional'},
  ins:{title:'Insurance / TPA Bill Audit',sub:'Upload the bill sent to the insurer → IRDAI non-payable lists, room-rent & ICU limits, proportionate deduction, co-pay, approval, consultation visits per day, docket and checklist',mou:'Agreed tariff / PPN rate list (PDF)',smou:'Optional — insurer or TPA tariff with item codes and rates',before:'Hospital final bill (PDF)',sbefore:'Optional — the hospital\'s own final bill, to compare with the bill sent to the insurer',after:'Bill to insurer / TPA (PDF)',safter:'Required — the detailed IP bill submitted for the claim'}};
