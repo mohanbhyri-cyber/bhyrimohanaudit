@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796616437";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796617641";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -304,7 +304,7 @@ function pkgDays(code,desc,cat,rate){
   if(/laparoscop|\blap\b|angioplasty|PTCA|\bPCI\b/i.test(d)) return 3;
   if(sp.chemo||/session|per eye|day care|daycare|minor/i.test(d)) return 1;
   if(sp.day||(rate!=null&&rate<10000)) return 1;
-  if(/joint replacement|arthroplasty/i.test(d)) return 12;
+  if(/joint replacement|arthroplasty|(knee|hip|shoulder) replacement|\bTKR\b|\bTHR\b|\bTKA\b|\bTHA\b/i.test(d)) return 12;
   if(sp.ss) return 12;
   return 7;
 }
@@ -574,7 +574,7 @@ function runAudit(RATES,before,after,opt){
     for(const l of A){
       if(l===p||l.date<p.date||l.date>p.pkgEnd||l.isProc) continue;
       const tag=`${p.desc} (${sp.n||'package'}, ${p.pkgDays} days: ${p.date} to ${p.pkgEnd})`;
-      if(!l.isReturn&&IMPLANT_RE.test(l.desc)&&(l.isPharm||/IMPLANT/i.test(l.section))){
+      if(!l.isReturn&&(IMPLANT_RE.test(l.desc)||implantCeil(l.desc,pdesc))&&(l.isPharm||/IMPLANT/i.test(l.section))){
         if(incCost&&new RegExp(incCost.split(/[ ,\/]+/).filter(w=>w.length>2).join('|'),'i').test(l.desc)) add(l,'Disallow','Package inclusion',`Package ${tag} already includes the cost of ${incCost.trim()}`,l.amount);
         else add(l,'Review','Implant',`Implant within package ${tag}: payable separately at CGHS ceiling / NPPA rate or purchase invoice, whichever is less. Check invoice & sticker.`,0);
         continue;
@@ -611,6 +611,18 @@ function runAudit(RATES,before,after,opt){
   }
   // stay beyond package period (info for the Procedures tab)
   for(const p of packages){const last=A.reduce((m,l)=>l.date>m?l.date:m,'');p.beyond=last>p.pkgEnd?Math.round((new Date(last)-new Date(p.pkgEnd))/864e5):0;}
+  // ---- package bill checks: stay before / after the package window, day-care stays ----
+  if(!INS&&procs.length){
+    const days=[...new Set(A.map(l=>l.date).filter(Boolean))].sort();const first=days[0],last=days[days.length-1];
+    const doa=normDate(after.head.doa||'')||first;const dGap=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+    const p0=procs[0];const pre=dGap(doa,p0.date);
+    if(packages.length&&pre>2) findings.push({id:++fid,line:p0,sev:'Review',rule:'Package — stay before procedure',msg:`Admitted ${doa}, procedure ${p0.date}: ${pre} day(s) before the package started. Charges before the package date are payable at normal rates only if the pre-procedure stay is justified (work-up, stabilisation) — check the case sheet / approval.`,deduct:0,apply:false,pkgInfo:true});
+    const lp=packages.slice().sort((a,b)=>b.pkgEnd.localeCompare(a.pkgEnd))[0];
+    if(lp&&lp.beyond>0){const ext=A.filter(l=>l.date>lp.pkgEnd&&!l.isReturn&&l.amount>0);const amt=ext.reduce((s,l)=>s+l.amount,0);
+      findings.push({id:++fid,line:lp,sev:'Review',rule:'Package — stay beyond package period',msg:`Package ${lp.desc} ended ${lp.pkgEnd} (${lp.pkgDays} days); patient stayed ${lp.beyond} more day(s) to ${last}. ₹${amt.toFixed(2)} billed after the package. Payable only with a documented complication / extension approval — otherwise disallow.`,deduct:Math.round(amt*100)/100,apply:false,group:ext,pkgInfo:true});}
+    if(!packages.length){const stay=dGap(first,last)+1;const dc=procs.filter(p=>(p.pkgDays||1)===1&&/Procedure|Package|Surgery/i.test(p.section));
+      if(dc.length&&stay>2) findings.push({id:++fid,line:dc[0],sev:'Review',rule:'Package — day-care procedure with long stay',msg:`${dc[0].desc} is a day-care / 1-day package but the patient stayed ${stay} days — check the reason for admission beyond the procedure day.`,deduct:0,apply:false,pkgInfo:true});}
+  }
   // ---- insurance: package amount, quantity limits, proportionate deduction ----
   if(INS){
     const pl=A.filter(l=>l.isProc&&!l.isReturn);
@@ -833,6 +845,21 @@ function totals(after,findings){
   const audited=net-(ded-procDed)-procEff+addAmt;
   return {lineSum,billTotal,disc,net,ded,procDed,procEff,audited,perLine:by,nme,inc,addAmt,eff};
 }
+// ---- Package bill statement: every bill line put in one bucket — package, implants, before / inside / after the package window ----
+function pkgStatement(R,T){
+  const A=R.after.items,P=(R.packages&&R.packages.length?R.packages:R.procs||[]);if(!P.length) return null;
+  const start=P.reduce((m,p)=>!m||p.date<m?p.date:m,''),end=P.reduce((m,p)=>(p.pkgEnd||p.date)>m?(p.pkgEnd||p.date):m,'');
+  const implSet=new Set((R.implants||[]).map(r=>r.line).filter(Boolean));
+  const B={pkg:'Package / procedure charges',impl:'Implants & stents',pre:'Before the package (pre-procedure stay)',in:'Inside the package period (should be included)',post:'After the package period (extended stay)',ret:'Returns / credits'};
+  const rows={};Object.keys(B).forEach(k=>rows[k]={k,name:B[k],n:0,billed:0,ded:0});
+  for(const l of A){let k;
+    if(l.isReturn||l.amount<0) k='ret';else if(l.isProc) k='pkg';else if(implSet.has(l)||((IMPLANT_RE.test(l.desc)||implantCeil(l.desc,''))&&(l.isPharm||/IMPLANT/i.test(l.section)))) k='impl';
+    else if(l.date&&l.date<start) k='pre';else if(l.date&&l.date>end) k='post';else k='in';
+    const r=rows[k];r.n++;r.billed+=l.amount;r.ded+=T.perLine.get(l)||0;}
+  const out=Object.values(rows).filter(r=>r.n).map(r=>Object.assign(r,{billed:Math.round(r.billed*100)/100,ded:Math.round(r.ded*100)/100,elig:Math.round((r.billed-r.ded)*100)/100}));
+  const pk=P.map(p=>{const c=p.cghs||p.suggest;return {date:p.date,desc:p.desc,code:(c&&c.code)||p.code||'',cghsDesc:c?c.desc:'',base:p.baseRate!=null?p.baseRate:null,order:p.order,days:p.pkgDays||1,end:p.pkgEnd||p.date,billed:p.amount,allowed:c&&c.rate!=null?c.rate*p.qty:null,beyond:p.beyond||0,spec:p.spec?p.spec.n:''};});
+  return {start,end,rows:out,pk,billed:out.reduce((s,r)=>s+r.billed,0),ded:out.reduce((s,r)=>s+r.ded,0),elig:out.reduce((s,r)=>s+r.elig,0)};
+}
 function insTotals(T,opt){
   const adm=T.audited;const sub=+opt.insSub>0?Math.min(adm,+opt.insSub):adm;
   const ded=Math.min(sub,+opt.insDed||0);const afterDed=sub-ded;
@@ -841,7 +868,7 @@ function insTotals(T,opt){
   const ap=+opt.insApproved||0;if(ap&&ins>ap){caps.push(['Above final approval',ins-ap]);ins=ap;}
   return {adm,subCut:adm-sub,ded,cp,caps,insurer:ins,patient:T.net-ins};
 }
-if(typeof module!=='undefined') module.exports={drugCeilMatch,drugKey,drugStr,drugForm,IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
+if(typeof module!=='undefined') module.exports={pkgStatement,drugCeilMatch,drugKey,drugStr,drugForm,IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
 
 // ===== Docket audit =====
 const DOC_TYPES=[
@@ -1589,6 +1616,12 @@ function pProcIns(){
   <tr><td></td><td>Agreed package / approval</td><td class="n">${o.insPkg?inr(o.insPkg):'not entered'}</td></tr>
   ${o.insPkg&&tot>o.insPkg?`<tr><td></td><td><b style="color:var(--red)">Above package</b></td><td class="n"><b style="color:var(--red)">${inr(tot-o.insPkg)}</b></td></tr>`:''}</table>`+implHTML();implBind();
 }
+function pkgHTML(R,T,full){const P=typeof pkgStatement==='function'?pkgStatement(R,T):null;if(!P) return '';
+  const ord=o=>({first:'100%',second:'50%',third:'25%',subsequent:'75%'}[o]||'');
+  return `<h3 style="font-size:14px;margin:8px 0 2px">Package bill statement — package window ${fmtD(P.start)} to ${fmtD(P.end)}</h3>
+  <table><tr><th>Package</th><th>CGHS code</th><th class="n">Days</th><th>Window</th><th class="n">Billed</th><th class="n">Eligible (CGHS)</th><th class="n">Excess</th></tr>${P.pk.map(p=>`<tr><td>${esc(p.desc)}${full?`<div class="muted">${esc(p.spec)} · ${esc(p.cghsDesc||'')} · ${ord(p.order)}</div>`:''}</td><td>${esc(p.code||'—')}</td><td class="n">${p.days}</td><td>${fmtD(p.date)} → ${fmtD(p.end)}${p.beyond?`<div class="muted" style="color:var(--red)">+${p.beyond} d after</div>`:''}</td><td class="n">${inr(p.billed)}</td><td class="n">${p.allowed!=null?inr(p.allowed):'—'}</td><td class="n">${p.allowed!=null&&p.billed>p.allowed?inr(p.billed-p.allowed):'—'}</td></tr>`).join('')}</table>
+  <table style="margin-top:6px"><tr><th>Bill part</th><th class="n">Lines</th><th class="n">Billed</th><th class="n">Deducted</th><th class="n">Eligible</th></tr>${P.rows.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${r.n}</td><td class="n">${inr(r.billed)}</td><td class="n">${r.ded?'− '+inr(r.ded):'—'}</td><td class="n">${inr(r.elig)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td></td><td class="n"><b>${inr(P.billed)}</b></td><td class="n"><b>− ${inr(P.ded)}</b></td><td class="n"><b>${inr(P.elig)}</b></td></tr></table>
+  ${full?`<p class="muted">Inside the package window, room, doctor visits, routine tests, medicines and consumables are part of the package (CGHS Annexure-II) — tick "Within package period" findings to deduct them. Implants are paid separately at ceiling / invoice. Charges after the window need a documented complication or extension approval. Discount and consultation additions are applied in the Summary, so the audited total can differ from this table.</p>`:''}`;}
 function pProc(){
   if(S.res.o.mode==='ins') return pProcIns();
   const R=S.res,SCH=SCHEMES[R.o.scheme],procs=R.procs||[];
@@ -1606,6 +1639,7 @@ function pProc(){
     <td class="n">${allowed!=null?inr(allowed):'—'}</td><td class="n" style="color:var(--red)">${allowed!=null&&l.amount>allowed?inr(l.amount-allowed):'—'}</td>
     <td class="n">${inc?inr(inc):'—'}${imp?`<div class="muted">implants ${inr(imp)}</div>`:''}${l.beyond?`<div class="muted">stay ${l.beyond} d beyond package</div>`:''}</td></tr>`}).join('');
   $('p-proc').innerHTML=`<div class="note">Every procedure line is matched to its CGHS code and speciality. The page sets the package period, applies ward eligibility (packages of 3+ days only) and the multiple-procedure rule (100 / 50 / 25%, 75% inside an earlier package period), and checks everything billed inside the package window. Anaesthesia, OT / cath-lab and surgeon charges are always deducted. Other items inside the window are listed for review, or deducted when <b>strict CGHS</b> is ticked. Implants are payable separately at CGHS ceiling / NPPA / invoice, whichever is less.</div>
+  ${pkgHTML(R,R.T,true)}
   <div style="display:flex;gap:14px;flex-wrap:wrap">${rules}${pk}</div>
   ${procs.length?`<table><tr><th>Date</th><th>Procedure</th><th class="n">Billed</th><th>CGHS code</th><th class="n">Package (base)</th><th>Order</th><th class="n">Package period</th><th class="n">Allowed</th><th class="n">Excess</th><th class="n">Items inside package</th></tr>${rows}</table>
   <p class="muted">Bill discount line: ${esc(R.after.head.discountText||'none')}. It is set off against procedure excess in the summary.</p>`:'<p class="muted">No procedures found in the converted bill.</p>'}`+implHTML();implBind();
@@ -1720,6 +1754,7 @@ function pReport(){
   <tr><td>Non-payable to collect from patient</td><td class="n">${inr(T.nme)}</td></tr></table>
   <h3 style="font-size:14px;margin:8px 0 2px">Deductions applied (${ap.filter(f=>f.add||(T.eff[f.id]||0)>0.004).length})</h3>
   <table><tr><th>Date</th><th>Item</th><th>Reason</th><th class="n">Amount</th></tr>${ap.filter(f=>f.add||(T.eff[f.id]||0)>0.004).sort((a,b)=>(T.eff[b.id]||0)-(T.eff[a.id]||0)).slice(0,30).map(f=>`<tr><td>${fmtD(f.line.date)}</td><td>${esc(f.line.desc)}</td><td>${esc(f.rule)}</td><td class="n">${f.add?'+ '+inr(f.add):inr(T.eff[f.id])}</td></tr>`).join('')}${ap.length>30?`<tr><td colspan="4" class="muted">… ${ap.length-30} more in the Excel report</td></tr>`:''}</table>
+  ${pkgHTML(R,T,false)}
   ${(R.implants||[]).length?`<h3 style="font-size:14px;margin:8px 0 2px">Implants &amp; stents — eligible value (ceiling + GST or billed, whichever is less)</h3><table><tr><th>Item</th><th>Category</th><th class="n">Billed</th><th class="n">Eligible</th><th class="n">Patient payable</th></tr>${R.implants.map(r=>`<tr><td>${esc(r.desc)}</td><td>${esc(r.type)}</td><td class="n">${inr(r.amount)}</td><td class="n">${inr(r.eligAmt)}</td><td class="n">${r.excess?inr(r.excess):'—'}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="n"><b>${inr(R.implants.reduce((s,r)=>s+r.amount,0))}</b></td><td class="n"><b>${inr(R.implants.reduce((s,r)=>s+r.eligAmt,0))}</b></td><td class="n"><b>${inr(R.implants.reduce((s,r)=>s+r.excess,0))}</b></td></tr></table>`:''}
   <p><b>For review (not deducted):</b> ${rev.length} item(s)${rev.length?' — '+[...new Set(rev.map(f=>f.rule))].slice(0,8).join(', '):''}.</p>
   ${R.dk?`<p><b>Docket:</b> ${R.dk.pages.length} pages; missing: ${esc(R.dk.missing.join(', ')||'none')}.</p>`:''}
@@ -1793,6 +1828,7 @@ $('xls').onclick=()=>{
   if(R.o.mode==='ins'){const I=insTotals(T,R.o);sum.push(['Insurer / TPA',R.o.insName],['Sum insured',R.o.insSI],['Admissible',I.adm],['Co-pay',I.cp],['Deductible',I.ded],['Expected insurer payable',I.insurer],['Patient to pay',I.patient]);}
   if(R.dk){sum.push(['Docket pages',R.dk.pages.length],['Docket missing documents',R.dk.missing.join('; ')||'None']);XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(R.dk.checks.map(c=>({Check:c.what,Status:c.status,Detail:c.detail}))),'Docket');}
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sum),'Summary');wb.SheetNames.unshift(wb.SheetNames.pop());
+  {const P=pkgStatement(R,T);if(P){const a=[['Package','CGHS code','Days','From','To','Billed','Eligible (CGHS)','Excess']].concat(P.pk.map(p=>[p.desc,p.code,p.days,p.date,p.end,p.billed,p.allowed,p.allowed!=null?Math.max(0,p.billed-p.allowed):''])).concat([[],['Bill part','Lines','Billed','Deducted','Eligible']]).concat(P.rows.map(r=>[r.name,r.n,r.billed,r.ded,r.elig])).concat([['Total','',P.billed,P.ded,P.elig]]);XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),'Package statement');}}
   const vr=[];Object.keys(R.visits).sort().forEach(d=>Object.values(R.visits[d]).forEach(v=>vr.push({Date:fmtD(d),Doctor:v.doctor,Dept:v.dept,'Before qty':v.b,'Before amt':v.bAmt,'After qty':v.a,'After amt':v.aAmt,'Visits that day (after)':Object.values(R.visits[d]).reduce((s,x)=>s+x.a,0)})));
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(vr),'Consultation visits');
   if(R.compare.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(R.compare.map(r=>({Date:fmtD(r.date),Item:r.desc,'Code before':r.bCode,'Code after':r.code,'Qty before':r.bQty,'Amt before':r.bAmt,'Qty after':r.aQty,'Amt after':r.aAmt,Difference:r.aAmt-r.bAmt,Status:r.status}))),'Before vs After');

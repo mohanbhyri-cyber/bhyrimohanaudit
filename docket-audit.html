@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796616437";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796617641";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -276,7 +276,7 @@ function pkgDays(code,desc,cat,rate){
   if(/laparoscop|\blap\b|angioplasty|PTCA|\bPCI\b/i.test(d)) return 3;
   if(sp.chemo||/session|per eye|day care|daycare|minor/i.test(d)) return 1;
   if(sp.day||(rate!=null&&rate<10000)) return 1;
-  if(/joint replacement|arthroplasty/i.test(d)) return 12;
+  if(/joint replacement|arthroplasty|(knee|hip|shoulder) replacement|\bTKR\b|\bTHR\b|\bTKA\b|\bTHA\b/i.test(d)) return 12;
   if(sp.ss) return 12;
   return 7;
 }
@@ -546,7 +546,7 @@ function runAudit(RATES,before,after,opt){
     for(const l of A){
       if(l===p||l.date<p.date||l.date>p.pkgEnd||l.isProc) continue;
       const tag=`${p.desc} (${sp.n||'package'}, ${p.pkgDays} days: ${p.date} to ${p.pkgEnd})`;
-      if(!l.isReturn&&IMPLANT_RE.test(l.desc)&&(l.isPharm||/IMPLANT/i.test(l.section))){
+      if(!l.isReturn&&(IMPLANT_RE.test(l.desc)||implantCeil(l.desc,pdesc))&&(l.isPharm||/IMPLANT/i.test(l.section))){
         if(incCost&&new RegExp(incCost.split(/[ ,\/]+/).filter(w=>w.length>2).join('|'),'i').test(l.desc)) add(l,'Disallow','Package inclusion',`Package ${tag} already includes the cost of ${incCost.trim()}`,l.amount);
         else add(l,'Review','Implant',`Implant within package ${tag}: payable separately at CGHS ceiling / NPPA rate or purchase invoice, whichever is less. Check invoice & sticker.`,0);
         continue;
@@ -583,6 +583,18 @@ function runAudit(RATES,before,after,opt){
   }
   // stay beyond package period (info for the Procedures tab)
   for(const p of packages){const last=A.reduce((m,l)=>l.date>m?l.date:m,'');p.beyond=last>p.pkgEnd?Math.round((new Date(last)-new Date(p.pkgEnd))/864e5):0;}
+  // ---- package bill checks: stay before / after the package window, day-care stays ----
+  if(!INS&&procs.length){
+    const days=[...new Set(A.map(l=>l.date).filter(Boolean))].sort();const first=days[0],last=days[days.length-1];
+    const doa=normDate(after.head.doa||'')||first;const dGap=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+    const p0=procs[0];const pre=dGap(doa,p0.date);
+    if(packages.length&&pre>2) findings.push({id:++fid,line:p0,sev:'Review',rule:'Package — stay before procedure',msg:`Admitted ${doa}, procedure ${p0.date}: ${pre} day(s) before the package started. Charges before the package date are payable at normal rates only if the pre-procedure stay is justified (work-up, stabilisation) — check the case sheet / approval.`,deduct:0,apply:false,pkgInfo:true});
+    const lp=packages.slice().sort((a,b)=>b.pkgEnd.localeCompare(a.pkgEnd))[0];
+    if(lp&&lp.beyond>0){const ext=A.filter(l=>l.date>lp.pkgEnd&&!l.isReturn&&l.amount>0);const amt=ext.reduce((s,l)=>s+l.amount,0);
+      findings.push({id:++fid,line:lp,sev:'Review',rule:'Package — stay beyond package period',msg:`Package ${lp.desc} ended ${lp.pkgEnd} (${lp.pkgDays} days); patient stayed ${lp.beyond} more day(s) to ${last}. ₹${amt.toFixed(2)} billed after the package. Payable only with a documented complication / extension approval — otherwise disallow.`,deduct:Math.round(amt*100)/100,apply:false,group:ext,pkgInfo:true});}
+    if(!packages.length){const stay=dGap(first,last)+1;const dc=procs.filter(p=>(p.pkgDays||1)===1&&/Procedure|Package|Surgery/i.test(p.section));
+      if(dc.length&&stay>2) findings.push({id:++fid,line:dc[0],sev:'Review',rule:'Package — day-care procedure with long stay',msg:`${dc[0].desc} is a day-care / 1-day package but the patient stayed ${stay} days — check the reason for admission beyond the procedure day.`,deduct:0,apply:false,pkgInfo:true});}
+  }
   // ---- insurance: package amount, quantity limits, proportionate deduction ----
   if(INS){
     const pl=A.filter(l=>l.isProc&&!l.isReturn);
@@ -805,6 +817,21 @@ function totals(after,findings){
   const audited=net-(ded-procDed)-procEff+addAmt;
   return {lineSum,billTotal,disc,net,ded,procDed,procEff,audited,perLine:by,nme,inc,addAmt,eff};
 }
+// ---- Package bill statement: every bill line put in one bucket — package, implants, before / inside / after the package window ----
+function pkgStatement(R,T){
+  const A=R.after.items,P=(R.packages&&R.packages.length?R.packages:R.procs||[]);if(!P.length) return null;
+  const start=P.reduce((m,p)=>!m||p.date<m?p.date:m,''),end=P.reduce((m,p)=>(p.pkgEnd||p.date)>m?(p.pkgEnd||p.date):m,'');
+  const implSet=new Set((R.implants||[]).map(r=>r.line).filter(Boolean));
+  const B={pkg:'Package / procedure charges',impl:'Implants & stents',pre:'Before the package (pre-procedure stay)',in:'Inside the package period (should be included)',post:'After the package period (extended stay)',ret:'Returns / credits'};
+  const rows={};Object.keys(B).forEach(k=>rows[k]={k,name:B[k],n:0,billed:0,ded:0});
+  for(const l of A){let k;
+    if(l.isReturn||l.amount<0) k='ret';else if(l.isProc) k='pkg';else if(implSet.has(l)||((IMPLANT_RE.test(l.desc)||implantCeil(l.desc,''))&&(l.isPharm||/IMPLANT/i.test(l.section)))) k='impl';
+    else if(l.date&&l.date<start) k='pre';else if(l.date&&l.date>end) k='post';else k='in';
+    const r=rows[k];r.n++;r.billed+=l.amount;r.ded+=T.perLine.get(l)||0;}
+  const out=Object.values(rows).filter(r=>r.n).map(r=>Object.assign(r,{billed:Math.round(r.billed*100)/100,ded:Math.round(r.ded*100)/100,elig:Math.round((r.billed-r.ded)*100)/100}));
+  const pk=P.map(p=>{const c=p.cghs||p.suggest;return {date:p.date,desc:p.desc,code:(c&&c.code)||p.code||'',cghsDesc:c?c.desc:'',base:p.baseRate!=null?p.baseRate:null,order:p.order,days:p.pkgDays||1,end:p.pkgEnd||p.date,billed:p.amount,allowed:c&&c.rate!=null?c.rate*p.qty:null,beyond:p.beyond||0,spec:p.spec?p.spec.n:''};});
+  return {start,end,rows:out,pk,billed:out.reduce((s,r)=>s+r.billed,0),ded:out.reduce((s,r)=>s+r.ded,0),elig:out.reduce((s,r)=>s+r.elig,0)};
+}
 function insTotals(T,opt){
   const adm=T.audited;const sub=+opt.insSub>0?Math.min(adm,+opt.insSub):adm;
   const ded=Math.min(sub,+opt.insDed||0);const afterDed=sub-ded;
@@ -813,7 +840,7 @@ function insTotals(T,opt){
   const ap=+opt.insApproved||0;if(ap&&ins>ap){caps.push(['Above final approval',ins-ap]);ins=ap;}
   return {adm,subCut:adm-sub,ded,cp,caps,insurer:ins,patient:T.net-ins};
 }
-if(typeof module!=='undefined') module.exports={drugCeilMatch,drugKey,drugStr,drugForm,IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
+if(typeof module!=='undefined') module.exports={pkgStatement,drugCeilMatch,drugKey,drugStr,drugForm,IMPLANT_CEIL,implantCeil,insTotals,IRDA,irdaMatch,SPEC,specOf,pkgDays,NONPAY,SCHEMES,parseBill,runAudit,totals,rateFor,bestMatch};
 
 // ===== Docket audit =====
 const DOC_TYPES=[
