@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796616268";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796616387";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -160,7 +160,7 @@ function parseOcrBill(lines){
     if(!m) return;
     desc=desc.replace(/\s[-\d.,OoIlsS]*\d[-\d.,OoIlsS]*\s*[*×x]?\s*[-\d.,OoIls]*\.\s?[\dOo]{2}.*$/,'').trim();
     let toks=desc.split(' ').filter(Boolean);let code='';
-    if(toks.length>1&&(/^[A-Za-z0-9|.+\-]{3,}$/.test(toks[0])&&/[0-9]/.test(toks[0])&&/[A-Za-z]/.test(toks[0])||/^1[8B]\d{3}/.test(toks[0]))) code=ocrCode(toks.shift());
+    if(toks.length>1&&(/^[A-Za-z0-9|.+\-]{3,}$/.test(toks[0])&&/[0-9]/.test(toks[0])&&/[A-Za-z]/.test(toks[0])||/^1[8B]\d{3}/.test(toks[0])||/^(LB|CC|DM|RI|CI|GP|NRP)[0-9OIL]{3}/i.test(toks[0]))) code=ocrCode(toks.shift());
     else if(toks.length>2&&/^[A-Za-z]{2,4}$/.test(toks[0])&&/^[0-9OIl|]{2,4}[A-Z]?$/.test(toks[1])) code=ocrCode(toks.shift()+toks.shift());
     const d2=toks.join(' ').replace(/(\s+[\dOo]{1,2})+\s*$/,'').replace(/\s+[A-Za-z]{1,2}\s*$/,'').replace(/\s+[OoIl]{2}\s*$/,'').trim();
     if(!(m.qty>0)||!Number.isInteger(m.qty)){const q=m.rate?Math.round(Math.abs(m.amount)/m.rate):1;m={...m,qty:q>=1&&Math.abs(q*m.rate-Math.abs(m.amount))<1?q:1};if(m.qty===1) m.rate=Math.abs(m.amount);}
@@ -946,7 +946,7 @@ function docketAudit(pages,after,before,res,opt){
       const alias={CHEST:/CHEST|THORAX|LUNG/,ABDOMEN:/ABDOM|ABD\b|PELVI/,BRAIN:/BRAIN|HEAD|CRANI/,PELVIS:/PELVI/,SPINE:/SPINE|LUMBAR|CERVICAL|DORSAL/,KNEE:/KNEE/,NECK:/NECK/,KUB:/KUB|KIDNEY|RENAL/};
       return T=>syn.some(r=>r.test(T))&&(!body.length||body.some(w=>(alias[w]||new RegExp(w)).test(T)));}
     return T=>syn.some(r=>r.test(T))||(k.length&&k.every(w=>T.includes(w)))||(par.length&&par.every(w=>T.includes(w)));};
-  const TG=new Map();A.filter(isTest).forEach(l=>{const g=TG.get(l.desc)||{desc:l.desc,code:l.code,lines:[]};g.lines.push(l);TG.set(l.desc,g);});
+  const TG=new Map();A.filter(isTest).forEach(l=>{const k=/^[A-Z]{2,4}\d{3,4}/.test(l.code||'')?'#'+l.code:l.desc;const g=TG.get(k)||{desc:l.desc,code:l.code,lines:[]};if(String(l.desc).length>String(g.desc).length) g.desc=l.desc;g.lines.push(l);TG.set(k,g);});
   out.tests=[];const noRep=[];
   for(const g of TG.values()){const m=matcher(g.desc);const hit=repPages.filter(p=>m(p.T));const qty=g.lines.reduce((s,l)=>s+l.qty,0),amt=g.lines.reduce((s,l)=>s+l.amount,0);
     const bDates=[...new Set(g.lines.map(l=>l.date).filter(Boolean))].sort();const rDates=[...new Set(hit.flatMap(p=>p.ds))].sort();
