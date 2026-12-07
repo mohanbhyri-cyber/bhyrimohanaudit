@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796615211";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796615305";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -870,7 +870,7 @@ function docketAudit(pages,after,before,res,opt){
   const addDay=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);};
   const sLo=billDOA?addDay(billDOA,-3):'',sHi=billDOD?addDay(billDOD,3):(billDOA?addDay(billDOA,120):'');
   const dOf=T=>[...new Set((T.match(/\d{1,2}[-\/. ](?:[A-Z]{3}[A-Z]*|\d{1,2})[-\/. ,]+\d{2,4}/g)||[]).map(normDate).filter(d=>d&&(!sLo||d>=sLo)&&(!sHi||d<=sHi)))];
-  const repPages=[...repN].sort((x,y)=>x-y).map(n=>{const pg=pages.find(p=>p.n===n)||{};const T=(pg.text||'').toUpperCase();return {n,T,ds:dOf(T),file:pg.file||''};});
+  const repPages=[...repN].sort((x,y)=>x-y).map(n=>{const pg=pages.find(p=>p.n===n)||{};const T=(pg.text||'').toUpperCase();const ds=dOf(T);return {n,T,ds,own:ds.length,file:pg.file||'',L:T.split('\n')};});
   const fileDates={};repPages.forEach(p=>{if(p.file) fileDates[p.file]=[...new Set((fileDates[p.file]||[]).concat(p.ds))];});
   repPages.forEach(p=>{if(!p.ds.length&&p.file&&fileDates[p.file]) p.ds=fileDates[p.file].slice();});
   out.reportPages=repPages.map(p=>p.n);
@@ -885,15 +885,21 @@ function docketAudit(pages,after,before,res,opt){
   out.tests=[];const noRep=[];
   for(const g of TG.values()){const m=matcher(g.desc);const hit=repPages.filter(p=>m(p.T));const qty=g.lines.reduce((s,l)=>s+l.qty,0),amt=g.lines.reduce((s,l)=>s+l.amount,0);
     const bDates=[...new Set(g.lines.map(l=>l.date).filter(Boolean))].sort();const rDates=[...new Set(hit.flatMap(p=>p.ds))].sort();
+    // number of results: per report page, the larger of (values on the test's result row — a cumulative row holds one value per day)
+    // and (separate dated report blocks of this test on the page); added over pages
+    const vals=line=>line.replace(/\d{1,2}[-\/. ](?:[A-Z]{3}[A-Z]*|\d{1,2})[-\/. ,]+\d{2,4}/g,' ').replace(/\d+(\.\d+)?\s*-\s*\d+(\.\d+)?/g,' ').split(/\s+/).filter(t=>/^[<>]?\d+(\.\d+)?$/.test(t)).length;
+    let nRep=0;hit.forEach(p=>{const ml=p.L.filter(x=>m(x));const fd=p.own?p.ds.length:(fileDates[p.file]||[]).length;
+      const v=Math.max(0,...ml.map(x=>Math.min(vals(x),fd||vals(x))));const dl=ml.filter(x=>dOf(x).length).length;nRep+=Math.max(1,v,dl);});
     let status,pend=[];
     if(!hit.length){status='Report pending';pend=bDates;}
     else if(!rDates.length){status='Report found';} // combined report without dates: the test is reported — date cannot be checked
     else{pend=bDates.filter(d=>![-1,0,1].some(k=>rDates.includes(addDay(d,k))));status=!pend.length?'Report found':pend.length===bDates.length?'Date mismatch':'Partial';}
-    const pAmt=status==='Report found'?0:g.lines.filter(l=>!l.date||pend.includes(l.date)).reduce((s,l)=>s+l.amount,0)||(status==='Report pending'?amt:0);
-    out.tests.push({test:g.desc,code:g.code||'',billedDates:bDates,qty,amount:Math.round(amt*100)/100,pages:hit.map(p=>p.n),reportDates:rDates,status,pendingDates:pend,pendingAmt:Math.round(pAmt*100)/100});
+    if(status==='Report found'&&qty>1&&nRep<qty){status='Fewer reports than billed';}
+    const pAmt=status==='Fewer reports than billed'?Math.round((qty-nRep)*(amt/qty)*100)/100:status==='Report found'?0:g.lines.filter(l=>!l.date||pend.includes(l.date)).reduce((s,l)=>s+l.amount,0)||(status==='Report pending'?amt:0);
+    out.tests.push({test:g.desc,code:g.code||'',billedDates:bDates,qty,reports:hit.length?nRep:0,amount:Math.round(amt*100)/100,pages:hit.map(p=>p.n),reportDates:rDates,status,pendingDates:pend,pendingAmt:Math.round(pAmt*100)/100});
     if(status!=='Report found'){const L=g.lines.find(l=>pend.includes(l.date))||g.lines[0];
-      const why=status==='Report pending'?`no report in the docket for ${bDates.length} billed date(s) (${bDates.join(', ')})`:status==='Date mismatch'?`report found (page ${hit.map(p=>p.n).join(', ')}) but its date ${rDates.join(', ')} does not match billed date(s) ${bDates.join(', ')}`:`report missing for ${pend.length} of ${bDates.length} billed date(s): ${pend.join(', ')} (found on page ${hit.map(p=>p.n).join(', ')})`;
-      noRep.push(L);out.findings.push({line:L,sev:'Review',rule:'Docket: report pending',remark:status==='Date mismatch'?'Report date mismatch':'Report pending',msg:`${status==='Date mismatch'?'Report date mismatch':'Report pending'} — ${g.desc} (qty ${qty}, ₹${amt.toFixed(2)}): ${why}`,deduct:pAmt,apply:false});}}
+      const why=status==='Fewer reports than billed'?`billed ${qty} time(s) but only ${nRep} result(s) found in the report (page ${hit.map(p=>p.n).join(', ')})`:status==='Report pending'?`no report in the docket for ${bDates.length} billed date(s) (${bDates.join(', ')})`:status==='Date mismatch'?`report found (page ${hit.map(p=>p.n).join(', ')}) but its date ${rDates.join(', ')} does not match billed date(s) ${bDates.join(', ')}`:`report missing for ${pend.length} of ${bDates.length} billed date(s): ${pend.join(', ')} (found on page ${hit.map(p=>p.n).join(', ')})`;
+      noRep.push(L);out.findings.push({line:L,sev:'Review',rule:'Docket: report pending',remark:status==='Date mismatch'?'Report date mismatch':status==='Fewer reports than billed'?`Reports ${nRep} / billed ${qty}`:'Report pending',msg:`${status==='Date mismatch'?'Report date mismatch':status==='Fewer reports than billed'?'Fewer reports than billed':'Report pending'} — ${g.desc} (qty ${qty}, ₹${amt.toFixed(2)}): ${why}`,deduct:pAmt,apply:false});}}
   const okT=out.tests.filter(t=>t.status==='Report found').length;
   out.checks.push({what:'Billed test reports verified',status:out.tests.length&&okT<out.tests.length?'Check':'OK',detail:out.tests.length?`${okT} of ${out.tests.length} billed tests have a matching report${noRep.length?` — pending / mismatch: ${out.tests.filter(t=>t.status!=='Report found').slice(0,8).map(t=>t.test).join(', ')}${noRep.length>8?'…':''}`:''}`:'no tests billed'});
   // ---- reverse check: every test REPORT in the docket should have a billed test ----
@@ -1584,7 +1590,7 @@ function pDocket(){
   <div class="kpis" style="margin:8px 0 12px"><div class="kpi ${dk.missing.length?'red':'grn'}"><div class="l">Missing documents</div><div class="v">${dk.missing.length}</div></div><div class="kpi"><div class="l">Checks passed</div><div class="v">${ok} / ${dk.checks.length}</div></div><div class="kpi ${dk.findings.length?'red':''}"><div class="l">Docket findings</div><div class="v">${dk.findings.length}</div></div></div>
   <table><tr><th>Check</th><th>Status</th><th>Detail</th></tr>${dk.checks.map(c=>`<tr><td>${esc(c.what)}</td><td>${st(c.status)}</td><td>${esc(c.detail)}</td></tr>`).join('')}</table>
   <h3 style="font-size:15px;margin:18px 0 6px">Billed test reports</h3>
-  ${(dk.tests||[]).length?`<table><tr><th>Billed test</th><th>Billed date(s)</th><th class="n">Qty</th><th class="n">Amount</th><th>Report page(s)</th><th>Report date(s)</th><th>Status</th><th>Pending date(s)</th></tr>${dk.tests.slice().sort((a,b)=>(a.status==='Report found')-(b.status==='Report found')).map(t=>`<tr><td>${esc(t.test)}</td><td>${t.billedDates.map(fmtD).join(', ')}</td><td class="n">${t.qty}</td><td class="n">${inr(t.amount)}</td><td>${t.pages.join(', ')||'—'}</td><td>${t.reportDates.map(fmtD).join(', ')||(t.pages.length?'no date':'—')}</td><td>${t.status==='Report found'?pill('OK'):`<span class="pill ${t.status==='Report pending'?'p-dis':'p-rev'}">${t.status}</span>`}</td><td>${t.pendingDates.map(fmtD).join(', ')}</td></tr>`).join('')}</table>`:'<p class="muted">No tests in the bill.</p>'}
+  ${(dk.tests||[]).length?`<table><tr><th>Billed test</th><th>Billed date(s)</th><th class="n">Qty</th><th class="n">Amount</th><th class="n">Reports / billed</th><th>Report page(s)</th><th>Report date(s)</th><th>Status</th><th>Pending date(s)</th></tr>${dk.tests.slice().sort((a,b)=>(a.status==='Report found')-(b.status==='Report found')).map(t=>`<tr><td>${esc(t.test)}</td><td>${t.billedDates.map(fmtD).join(', ')}</td><td class="n">${t.qty}</td><td class="n">${inr(t.amount)}</td><td class="n">${t.reports} / ${t.qty}</td><td>${t.pages.join(', ')||'—'}</td><td>${t.reportDates.map(fmtD).join(', ')||(t.pages.length?'no date':'—')}</td><td>${t.status==='Report found'?pill('OK'):`<span class="pill ${t.status==='Report pending'?'p-dis':'p-rev'}">${t.status}</span>`}</td><td>${t.pendingDates.map(fmtD).join(', ')}</td></tr>`).join('')}</table>`:'<p class="muted">No tests in the bill.</p>'}
   <h3 style="font-size:15px;margin:18px 0 6px">Reports in the docket → billed test</h3>
   ${(dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Billed?</th></tr>${dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.billed?pill('OK'):r.billed===null?'<span class="muted">no bill</span>':'<span class="pill p-rev">Not billed — check</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified.</p>'}
   <h3 style="font-size:15px;margin:18px 0 6px">Pouch / invoice — sale rate above ₹1,000 per unit</h3>
