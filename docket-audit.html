@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796614552";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796614840";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -747,9 +747,9 @@ const DOC_TYPES=[
 const MON3={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
 function normDate(s){
   if(!s) return '';let m=String(s).match(/(\d{1,2})[-\/. ]([A-Za-z]{3})[A-Za-z]*[-\/. ,]+(\d{2,4})/);
-  if(m){const y=m[3].length===2?'20'+m[3]:m[3];return `${y}-${String(MON3[m[2].toUpperCase()]||0).padStart(2,'0')}-${m[1].padStart(2,'0')}`;}
+  if(m&&MON3[m[2].toUpperCase()]){const y=m[3].length===2?'20'+m[3]:m[3];if(+m[1]<1||+m[1]>31||+y<2000||+y>2100) return '';return `${y}-${String(MON3[m[2].toUpperCase()]).padStart(2,'0')}-${m[1].padStart(2,'0')}`;}
   m=String(s).match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);
-  if(m){const y=m[3].length===2?'20'+m[3]:m[3];return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;}
+  if(m){const y=m[3].length===2?'20'+m[3]:m[3];if(+m[2]<1||+m[2]>12||+m[1]<1||+m[1]>31||+y<2000||+y>2100) return '';return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;}
   return '';
 }
 function docketAudit(pages,after,before,res,opt){
@@ -834,10 +834,14 @@ function docketAudit(pages,after,before,res,opt){
   // report pages: typed lab / radiology / ECG pages, plus any page that looks like a result sheet (cumulative lab reports often run
   // over several pages and are typed by their first page only). Dates printed once in the header apply to the whole report file.
   const REPMARK=/REFERENCE RANGE|BIOLOGICAL REF|REF\.? ?RANGE|NORMAL RANGE|NORMAL VALUE|\bRESULTS?\b[^\n]{0,40}\bUNITS?\b|SPECIMEN|SAMPLE (COLLECTED|RECEIVED|TYPE|NO)|REPORTED ON|CUMULATIVE|LAB(ORATORY)? REPORT|TEST NAME/;
-  const NOTREP=new Set([...(out.types.bill||[]),...(out.types.pharmacy||[]),...(out.types.summary||[]),...(out.types.approval||[]),...(out.types.claimform||[])]);
-  const repN=new Set([...(out.types.lab||[]),...(out.types.radiology||[]),...(out.types.ecg||[])]);
-  pages.forEach(p=>{if(!NOTREP.has(p.n)&&REPMARK.test(String(p.text||'').toUpperCase())) repN.add(p.n);});
-  const dOf=T=>[...new Set((T.match(/\d{1,2}[-\/. ](?:[A-Z]{3}[A-Z]*|\d{1,2})[-\/. ,]+\d{2,4}/g)||[]).map(normDate).filter(Boolean))];
+  const NOTREP=new Set(['bill','pharmacy','summary','approval','claim','casesheet','otnote','death','referral','emergency','consent','id'].flatMap(k=>out.types[k]||[]));
+  const NOTE_RE=/DISCHARGE SUMMARY|COURSE IN (THE )?HOSPITAL|CHIEF COMPLAINTS?|PRESENTING COMPLAINTS?|PROGRESS NOTES?|ADVICE ON DISCHARGE|TREATMENT GIVEN|HISTORY OF PRESENT|FINAL DIAGNOSIS|DOCTOR'?S? NOTES?|NURSES? NOTES?/;
+  const repN=new Set();
+  [...(out.types.lab||[]),...(out.types.radiology||[]),...(out.types.ecg||[])].forEach(n=>{const T=String((pages.find(p=>p.n===n)||{}).text||'').toUpperCase();if(!NOTREP.has(n)&&!NOTE_RE.test(T)) repN.add(n);});
+  pages.forEach(p=>{const T=String(p.text||'').toUpperCase();if(!NOTREP.has(p.n)&&!NOTE_RE.test(T)&&REPMARK.test(T)) repN.add(p.n);});
+  const addDay=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);};
+  const sLo=billDOA?addDay(billDOA,-3):'',sHi=billDOD?addDay(billDOD,3):(billDOA?addDay(billDOA,120):'');
+  const dOf=T=>[...new Set((T.match(/\d{1,2}[-\/. ](?:[A-Z]{3}[A-Z]*|\d{1,2})[-\/. ,]+\d{2,4}/g)||[]).map(normDate).filter(d=>d&&(!sLo||d>=sLo)&&(!sHi||d<=sHi)))];
   const repPages=[...repN].sort((x,y)=>x-y).map(n=>{const pg=pages.find(p=>p.n===n)||{};const T=(pg.text||'').toUpperCase();return {n,T,ds:dOf(T),file:pg.file||''};});
   const fileDates={};repPages.forEach(p=>{if(p.file) fileDates[p.file]=[...new Set((fileDates[p.file]||[]).concat(p.ds))];});
   repPages.forEach(p=>{if(!p.ds.length&&p.file&&fileDates[p.file]) p.ds=fileDates[p.file].slice();});
@@ -845,7 +849,6 @@ function docketAudit(pages,after,before,res,opt){
   const matcher=d=>{const D=String(d).toUpperCase();const syn=SYN.filter(([b])=>b.test(D)).map(([,r])=>r);
     const k=key(d);const par=((D.match(/\(([^)]*)\)/)||[])[1]||'').split(/[^A-Z0-9]+/).filter(x=>x.length>=3).slice(0,2);
     return T=>syn.some(r=>r.test(T))||(k.length&&k.every(w=>T.includes(w)))||(par.length&&par.every(w=>T.includes(w)));};
-  const addDay=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);};
   const TG=new Map();A.filter(isTest).forEach(l=>{const g=TG.get(l.desc)||{desc:l.desc,code:l.code,lines:[]};g.lines.push(l);TG.set(l.desc,g);});
   out.tests=[];const noRep=[];
   for(const g of TG.values()){const m=matcher(g.desc);const hit=repPages.filter(p=>m(p.T));const qty=g.lines.reduce((s,l)=>s+l.qty,0),amt=g.lines.reduce((s,l)=>s+l.amount,0);
@@ -864,13 +867,14 @@ function docketAudit(pages,after,before,res,opt){
   // ---- reverse check: every test REPORT in the docket should have a billed test ----
   {const NICE={CBP:'CBP / CBC',LFT:'LFT',RFT:'RFT / KFT',ELECTROLYTE:'Electrolytes',RBS:'RBS (random blood sugar)',FBS:'FBS',GRBS:'GRBS',PT:'PT / INR',APTT:'APTT',ABG:'ABG',CRP:'CRP',CULTURE:'Culture & sensitivity',URINE:'Urine examination',GROUPING:'Blood group / cross-match',ECG:'ECG',ECHO:'2D Echo','X-RAY':'X-ray',CT:'CT scan',MRI:'MRI',USG:'Ultrasound',DOPPLER:'Doppler',LIPID:'Lipid profile',THYROID:'Thyroid profile',HBA1C:'HbA1c',CALCIUM:'Calcium',MAGNESIUM:'Magnesium',PHOSPH:'Phosphorus',UREA:'Urea',CREATININE:'Creatinine',AMYLASE:'Amylase',LIPASE:'Lipase',TROP:'Troponin','D-DIMER':'D-dimer',PROCALCITONIN:'Procalcitonin',DENGUE:'Dengue',MALARIA:'Malaria',WIDAL:'Widal',HIV:'HIV',HBSAG:'HBsAg',HCV:'HCV',LACTATE:'Lactate',ALBUMIN:'Albumin',URIC:'Uric acid',SPUTUM:'Sputum','PERIPHERAL SMEAR':'Peripheral smear'};
     const lbl=re=>{const r=re.source.split('|')[0].replace(/\\b|\\|\(\?:|\)|\?/g,'').replace(/A\?/g,'A').replace(/\.\?/g,'-').replace(/\./g,'-').trim();return NICE[r]||NICE[r.replace(/-/g,'')]||r;};
-    const billedT=A.filter(isTest).map(l=>String(l.desc).toUpperCase()).join('\n');out.reports=[];
+    const billedT=A.filter(l=>!l.isPharm&&!l.isReturn).map(l=>String(l.desc).toUpperCase()+' '+(l.code||'')).join('\n');out.reports=[];out.reportsNoBill=!A.length;
     for(const p of repPages){const found=SYN.filter(([b])=>b.test(p.T)).map(([b])=>b);
       for(const b of found){const name=lbl(b);if(out.reports.some(r=>r.test===name&&r.pages.includes(p.n))) continue;
         const ex=out.reports.find(r=>r.test===name);if(ex){ex.pages.push(p.n);ex.dates=[...new Set(ex.dates.concat(p.ds))];continue;}
         out.reports.push({test:name,pages:[p.n],dates:p.ds.slice(),billed:b.test(billedT)});}}
-    const unb=out.reports.filter(r=>!r.billed);
-    if(out.reports.length) out.checks.push({what:'Test reports in docket matched to the bill',status:unb.length?'Check':'OK',detail:unb.length?`${unb.length} report(s) with no billed test: ${unb.map(r=>r.test+' (page '+r.pages.join(', ')+')').join('; ')}`:`${out.reports.length} report type(s) — all billed`});
+    if(!A.length) out.reports.forEach(r=>r.billed=null);
+    const unb=out.reports.filter(r=>r.billed===false);
+    if(out.reports.length&&A.length) out.checks.push({what:'Test reports in docket matched to the bill',status:unb.length?'Check':'OK',detail:unb.length?`${unb.length} report(s) with no billed test: ${unb.map(r=>r.test+' (page '+r.pages.join(', ')+')').join('; ')}`:`${out.reports.length} report type(s) — all billed`});
     unb.forEach(r=>out.findings.push({line:P,sev:'Review',rule:'Docket: report not billed',remark:'Report in docket — test not billed',msg:`${r.test} report on page ${r.pages.join(', ')}${r.dates.length?' dated '+r.dates.join(', '):''} but no matching test on the bill — check for missed billing or a report from an outside lab`,deduct:0,apply:false}));}
   // ---- pouch / invoice for pharmacy items with SALE RATE (per unit) above the limit — and the billed rate must match it ----
   const pLim=opt.pouchRate!=null&&opt.pouchRate!==''?+opt.pouchRate:1000;
@@ -1190,7 +1194,7 @@ function pTests(){
   ${T.length?`<table><tr><th>#</th><th>Billed test</th><th>Code</th><th>Billed date(s)</th><th class="n">Qty</th><th class="n">Amount</th><th>Report page(s)</th><th>Report date(s)</th><th>Status</th><th>Pending date(s)</th><th class="n">At risk</th></tr>
   ${T.slice().sort((a,b)=>(a.status==='Report found')-(b.status==='Report found')||b.pendingAmt-a.pendingAmt).map((t,i)=>`<tr><td>${i+1}</td><td>${esc(t.test)}</td><td>${esc(t.code)}</td><td>${t.billedDates.map(fmtD).join(', ')}</td><td class="n">${t.qty}</td><td class="n">${inr(t.amount)}</td><td>${t.pages.join(', ')||'—'}</td><td>${t.reportDates.map(fmtD).join(', ')||(t.pages.length?'no date on report':'—')}</td><td>${pill(t.status)}</td><td>${t.pendingDates.map(fmtD).join(', ')}</td><td class="n">${t.pendingAmt?inr(t.pendingAmt):''}</td></tr>`).join('')}</table>`:'<p class="muted">No tests found in the bill.</p>'}
   <h3 style="font-size:15px;margin:20px 0 6px">Reports in the docket → billed test</h3>
-  ${(S.res.dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Report date(s)</th><th>Billed?</th></tr>${S.res.dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.dates.map(fmtD).join(', ')||'—'}</td><td>${r.billed?'<span class="pill p-grn">Billed</span>':'<span class="pill p-amb">Not billed — check missed billing / outside lab</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified in the docket.</p>'}`;
+  ${(S.res.dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Report date(s)</th><th>Billed?</th></tr>${S.res.dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.dates.map(fmtD).join(', ')||'—'}</td><td>${r.billed?'<span class="pill p-grn">Billed</span>':r.billed===null?'<span class="muted">upload the bill to compare</span>':'<span class="pill p-amb">Not billed — check missed billing / outside lab</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified in the docket.</p>'}`;
 }
 function pCross(){
   const {dk,bill}=S.res;
@@ -1247,7 +1251,7 @@ $('xls').onclick=()=>{
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(dk.checks.map(c=>({Check:c.what,Status:c.status,Detail:c.detail}))),'Checks');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet((dk.tests||[]).map(t=>({'Billed test':t.test,Code:t.code,'Billed dates':t.billedDates.join(', '),Qty:t.qty,Amount:t.amount,'Report pages':t.pages.join(', '),'Report dates':t.reportDates.join(', '),Status:t.status,'Pending dates':t.pendingDates.join(', '),'At risk':t.pendingAmt}))),'Test reports');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet((dk.pouch||[]).map(e=>({Item:e.desc,'Billed dates':e.dates.join(', '),Qty:e.qty,'Sale rate':e.rate,Amount:Math.round(e.amt*100)/100,'Pouch / invoice pages':e.pages.join(', '),Status:e.status}))),'Pouch & invoice');
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet((dk.reports||[]).map(r=>({'Report in docket':r.test,Pages:r.pages.join(', '),'Report dates':r.dates.join(', '),Billed:r.billed?'Yes':'No'}))),'Reports vs bill');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet((dk.reports||[]).map(r=>({'Report in docket':r.test,Pages:r.pages.join(', '),'Report dates':r.dates.join(', '),Billed:r.billed?'Yes':r.billed===null?'No bill':'No'}))),'Reports vs bill');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(dk.checks.filter(c=>c.q).map(c=>({'Query check':c.what,Status:c.status,Detail:c.detail}))),'Query check');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(dk.pages.map(p=>({Page:p.n,Document:p.types.join(', ')||'Not recognised','First line':p.first}))),'Page map');
   const fn=`Docket_Audit_${(S.res.bill.head.admission||'file')}.xlsx`;
