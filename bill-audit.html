@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796615592";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796616268";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -109,6 +109,95 @@ const DATE_RE=/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+(
 const ITEM_RE=/^(.*?)\s(-?\d+(?:\.\d+)?)\s?\*\s?(-?[\d,]+\.\d{2})\s(-?[\d,]+\.\d{2})$/;
 const REF_RE=/^(S\d{5,}|IPB\d+|CAT\d+|PRB\d+|OPB\d+|FB\d+)$/;
 
+// ---- Reader for line-dated IPD detailed bills, including scanned (OCR) copies ----
+// "22-Nov-26 CC001 ICU CHARGES - MEDICAL 1 * 5,400.00 5,400.00": the date is on every line; in scans the qty / rate /
+// amount can sit on the line above or below the item, and digits are misread (O→0, l→1, s→5, r→1).
+var OCR_MON={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,NOY:11,N0V:11,DEC:12,DFC:12,'0CT':10};
+var OCR_DLINE=/^\s*([0-3]?[0-9OolIZzf|/)]{1,2})\s*[- .'’]?\s*([A-Za-z0][a-zA-Z0]{2})\s*[- .'’]*\s*(\d{2,4})\b\s*(.*)$/;
+function ocrDigits(t){return t.replace(/[Oo]/g,'0').replace(/[lI|!tr]/g,'1').replace(/[sS]/g,'5').replace(/[Z]/g,'2').replace(/[A]/g,'8');}
+function ocrMoneyParse(t){
+  const money=[...t.matchAll(/-?\s?[\d,]*\d\.\d{2}\b/g)].map(m=>({v:+m[0].replace(/[\s,]/g,''),i:m.index}));
+  if(!money.length) return null;
+  const amount=money[money.length-1].v,rate=money.length>1?money[money.length-2].v:null;
+  const pre=t.slice(0,money.length>1?money[money.length-2].i:money[0].i);const qm=pre.match(/(-?\d+(?:\.\d+)?)\s*[*x×'<]*\s*$/);
+  let qty=qm?+qm[1]:null;const r=rate!=null?rate:(qty?amount/qty:amount);
+  if(qty==null) qty=r?Math.round(Math.abs(amount/r)*100)/100:1;
+  const ok=money.length>1&&qm&&Math.abs(Math.abs(qty*r)-Math.abs(amount))<1;
+  return {qty,rate:Math.abs(r),amount,ok,n:money.length,hasQty:!!qm};
+}
+function ocrMoneyLine(s){ // {qty,rate,amount,ok} or null
+  let t=' '+s.replace(/(\d)\s*,\s*(\d{3})/g,'$1,$2').replace(/(\d)\s+\*/g,'$1 *')+' ';
+  t=t.replace(/(?<=[\s*x(])([-\d.,OoIlsSAr]{2,})(?=[\s)])/g,m=>/\d/.test(m)&&/\./.test(m)||/^\d+$/.test(m)?ocrDigits(m):m).replace(/(?<=\s)[Il](?=\s+[\d,]+\.\d{2})/g,'1');
+  const variants=[t,
+    t.replace(/(\d)\s+\.\s*(\d)/g,'$1.$2').replace(/(\d)\.\s+(\d{2})\b/g,'$1.$2').replace(/(\d+)\.(\d)\s+(\d)\b/g,'$1.$2$3'),
+    t.replace(/(\d)\s+(\d{1,2}\.\d{2})\b/g,'$1$2').replace(/(\d)\s+\.\s*(\d)/g,'$1.$2').replace(/(\d)\.\s+(\d{2})\b/g,'$1.$2').replace(/(\d+)\.(\d)\s+(\d)\b/g,'$1.$2$3')];
+  let best=null;for(const v of variants){const p=ocrMoneyParse(v);if(!p) continue;if(p.ok) return p;if(!best) best=p;}
+  if(best&&best.n>1&&best.hasQty&&best.rate&&Math.abs(best.qty*best.rate-Math.abs(best.amount))>=1&&Number.isInteger(best.qty)&&best.qty>0&&best.qty<1000) {best.amount=Math.round(best.qty*best.rate*100)/100*(best.amount<0?-1:1);best.fixed=true;}
+  return best;
+}
+function ocrSection(L,state){const U=L.toUpperCase().replace(/[^A-Z ]/g,'').replace(/\s+/g,'');
+  if(/^INVESTIGATIONS?/.test(U)) {state.inv=true;return 'INVESTIGATIONS';}
+  if(/PHARMACYRETURN|PHARMACYRETRN|^RETURNS?$/.test(U)) {state.inv=false;return 'Pharmacy Returns';}
+  if(/^(IP)?PHARMACY|^PHARMACYCHARGES?/.test(U)) {state.inv=false;return 'Pharmacy Charges';}
+  if(/^[A-Z_]?ONSULTATIONCHARGES?|^CONSULTATION/.test(U)) {state.inv=false;return 'Consultation Charges';}
+  if(/^WARDCHARGES|^ROOMCHARGES|^ICUWARD/.test(U)) {state.inv=false;return 'Ward Charges';}
+  if(/^SERVICECHARGES|^BEDSIDESERVICES|^PROCEDURECHARGES|^OTCHARGES/.test(U)) {state.inv=false;return /PROCEDURE|OTCH/.test(U)?'Procedure Charges':'Service Charges';}
+  if(state.inv&&/^(BIOCHEMISTRY|HEMATOLOGY|HAEMATOLOGY|CLINICALPATH|PATHOLOGY|MICROBIOLOGY|MRI|ULTRASOUND|XRAY|CTSCAN|CT|CARDIOLOGY|RADIOLOGY|SEROLOGY|IMMUNOLOGY|HISTOPATH|NEUROLOGY|ENDOSCOPY|DOPPLER|NUCLEAR)/.test(U)) return 'INVESTIGATIONS';
+  if(/^PHYSIOTHERAPY$/.test(U)) return 'Service Charges';
+  return null;}
+function ocrCode(t){let c=t.toUpperCase().replace(/[|]/g,'1');
+  c=c.replace(/^(1[8B]|L[8B1I5S])(?=[\dOILS]{3})/,'LB').replace(/^OM(?=[\dO]{3})/,'DM');
+  const m=c.match(/^([A-Z]{2,3}?)([0-9OILS]{3,5})((?:\+[0-9OILS]{3})*)([A-Z]?)$/);
+  if(m){const fx=x=>x.replace(/O/g,'0').replace(/[IL]/g,'1').replace(/S/g,'5');c=m[1]+fx(m[2])+fx(m[3])+m[4];}
+  return c;}
+var OCR_HDR=/Page\s*\S+\s*of|Admission No|Patient Name|Date\s*Ser|Oate|Qtv|Rate\s*Amount|Investlgation|Investigation\s*Q|S€rvice|Admlssion/i;
+var OCR_END=/TOTAL|DUE\s*AMT|SIGNATORY|GRAND|CGST|SGST|NET\s*AMOUNT/i;
+function parseOcrBill(lines){
+  const items=[];const state={inv:false};let section='';
+  const st=lines.findIndex(l=>/DETA[I1l]LED\s*B[I1l]LL/i.test(l));if(st>0) lines=lines.slice(st);
+  const rows=lines.map(raw=>{const L=raw.replace(/\s+/g,' ').trim();const d=L.match(OCR_DLINE);let date='';
+    if(d){const k=d[2].toUpperCase();const mo=OCR_MON[k]||OCR_MON[k.replace(/0/g,'O')];const day=+ocrDigits(d[1]).replace(/[^\d]/g,'').slice(0,2);let y=d[3];if(y.length===2) y='20'+y;
+      if(mo&&day>=1&&day<=31&&+y>2000&&+y<2100) date=y+'-'+String(mo).padStart(2,'0')+'-'+String(day).padStart(2,'0');}
+    const rest=date?d[4]:L;const end=OCR_END.test(L),hdr=!date&&OCR_HDR.test(L);
+    let m=end||hdr?null:ocrMoneyLine(rest);
+    const sec=!date&&!end?ocrSection(m?L.replace(/[-\d.,\s:]+$/,''):L,state):null;if(sec) m=null;
+    const words=(rest.replace(/[\d.,*×x'’\-]+/g,' ').match(/[A-Za-z]{3,}/g)||[]).length;
+    const subtotal=!date&&m&&m.n===1&&!m.hasQty&&words===0;
+    return {L,date,rest,m,sec,end,hdr,words,subtotal};});
+  // blocks between section headers / page headers / totals
+  const blocks=[];let cur=[];rows.forEach((r,i)=>{if(r.sec||r.hdr||r.end){if(cur.length) blocks.push(cur);cur=[];return;}cur.push(i);});if(cur.length) blocks.push(cur);
+  const pair=new Map();
+  for(const B of blocks){
+    const idx=B.filter(i=>!rows[i].subtotal);
+    const tryO=dir=>{const used=new Set(),pr=new Map();idx.forEach((i,k)=>{const r=rows[i];if(!r.date||r.m) return;
+        const cand=dir==='before'?idx[k-1]:idx[k+1];const alt=dir==='before'?idx[k+1]:idx[k-1];
+        const okC=c=>c!=null&&!rows[c].date&&rows[c].m&&!used.has(c);
+        if(okC(cand)){used.add(cand);pr.set(i,cand);}else if(okC(alt)&&rows[alt].words<=2){used.add(alt);pr.set(i,alt);}});
+      return pr;};
+    const a=tryO('before'),b=tryO('after');
+    const firstMoney=idx.length&&!rows[idx[0]].date&&rows[idx[0]].m;
+    const pick=a.size>b.size?a:b.size>a.size?b:(firstMoney?a:b);
+    pick.forEach((v,k)=>pair.set(k,v));
+  }
+  rows.forEach((r,i)=>{
+    if(r.sec){section=r.sec;return;}
+    if(!r.date) return;
+    let m=r.m,desc=r.rest;
+    for(let j=i+1;j<rows.length&&j<=i+2;j++){const q=rows[j];if(q.date||q.sec||q.hdr||q.end||q.m) break;desc+=' '+q.L;}
+    if(!m&&pair.has(i)){const g=rows[pair.get(i)];m=g.m;if(g.words>0&&g.words<=3) desc+=' '+g.L.replace(/[-\d.,*×x'’]+/g,' ');}
+    if(!m) return;
+    desc=desc.replace(/\s[-\d.,OoIlsS]*\d[-\d.,OoIlsS]*\s*[*×x]?\s*[-\d.,OoIls]*\.\s?[\dOo]{2}.*$/,'').trim();
+    let toks=desc.split(' ').filter(Boolean);let code='';
+    if(toks.length>1&&(/^[A-Za-z0-9|.+\-]{3,}$/.test(toks[0])&&/[0-9]/.test(toks[0])&&/[A-Za-z]/.test(toks[0])||/^1[8B]\d{3}/.test(toks[0]))) code=ocrCode(toks.shift());
+    else if(toks.length>2&&/^[A-Za-z]{2,4}$/.test(toks[0])&&/^[0-9OIl|]{2,4}[A-Z]?$/.test(toks[1])) code=ocrCode(toks.shift()+toks.shift());
+    const d2=toks.join(' ').replace(/(\s+[\dOo]{1,2})+\s*$/,'').replace(/\s+[A-Za-z]{1,2}\s*$/,'').replace(/\s+[OoIl]{2}\s*$/,'').trim();
+    if(!(m.qty>0)||!Number.isInteger(m.qty)){const q=m.rate?Math.round(Math.abs(m.amount)/m.rate):1;m={...m,qty:q>=1&&Math.abs(q*m.rate-Math.abs(m.amount))<1?q:1};if(m.qty===1) m.rate=Math.abs(m.amount);}
+    const sec=section||'';const isReturn=/Return/i.test(sec)||m.amount<0;
+    items.push({idx:items.length,date:r.date,section:sec,sub:'',ref:'',code,desc:d2.toUpperCase(),qty:Math.abs(m.qty)*(isReturn?-1:1),rate:m.rate,amount:isReturn?-Math.abs(m.amount):m.amount,isReturn,isPharm:/Pharmacy/i.test(sec),isConsult:/Consult/i.test(sec)||/^DM\d/.test(code),raw:r.L,ocr:true,ocrFixed:!!m.fixed});
+  });
+  return items;
+}
+
 function parseBill(lines){
   const items=[];let date='',section='',sub='';const head={};
   const all=lines.join('\n');
@@ -155,6 +244,7 @@ function parseBill(lines){
       sub=L.replace(/\s[\d,]+\.\d\d$/,'');
     }
   });
+  if(items.length<3){const nd=lines.filter(l=>OCR_DLINE.test(l)).length;if(nd>=5){const o=parseOcrBill(lines);if(o.length>items.length) return {head,items:o,ocrBill:true};}}
   return {head,items};
 }
 
@@ -863,7 +953,7 @@ function docketAudit(pages,after,before,res,opt){
   // over several pages and are typed by their first page only). Dates printed once in the header apply to the whole report file.
   const REPMARK=/REFERENCE RANGE|BIOLOGICAL REF|REF\.? ?RANGE|NORMAL RANGE|NORMAL VALUE|\bRESULTS?\b[^\n]{0,40}\bUNITS?\b|SPECIMEN|SAMPLE (COLLECTED|RECEIVED|TYPE|NO)|REPORTED ON|CUMULATIVE|LAB(ORATORY)? REPORT|TEST NAME/;
   const NOTREP=new Set(['bill','pharmacy','summary','approval','claim','casesheet','otnote','death','referral','emergency','consent','id'].flatMap(k=>out.types[k]||[]));
-  const NOTE_RE=/DISCHARGE SUMMARY|COURSE IN (THE )?HOSPITAL|CHIEF COMPLAINTS?|PRESENTING COMPLAINTS?|PROGRESS NOTES?|ADVICE ON DISCHARGE|TREATMENT GIVEN|HISTORY OF PRESENT|FINAL DIAGNOSIS|DOCTOR'?S? NOTES?|NURSES? NOTES?/;
+  const NOTE_RE=/DISCHARGE SUMMARY|COURSE IN (THE )?HOSPITAL|CHIEF COMPLAINTS?|PRESENTING COMPLAINTS?|PROGRESS NOTES?|ADVICE ON DISCHARGE|TREATMENT GIVEN|HISTORY OF PRESENT|FINAL DIAGNOSIS|DOCTOR'?S? NOTES?|NURSES? NOTES?|CASE ?SHEET|PLAN OF CARE|PROVISIONAL DIAGNOSIS|HIGHER FUNCTIONS|INVESTIGATIONS ?\/ ?PROCEDURE|GENERAL EXAMINATION|SYSTEMIC EXAMINATION|PAST HISTORY/;
   const repN=new Set();
   [...(out.types.lab||[]),...(out.types.radiology||[]),...(out.types.ecg||[])].forEach(n=>{const T=String((pages.find(p=>p.n===n)||{}).text||'').toUpperCase();if(!NOTREP.has(n)&&!NOTE_RE.test(T)) repN.add(n);});
   pages.forEach(p=>{const T=String(p.text||'').toUpperCase();if(!NOTREP.has(p.n)&&!NOTE_RE.test(T)&&REPMARK.test(T)) repN.add(p.n);});
@@ -914,6 +1004,10 @@ function docketAudit(pages,after,before,res,opt){
       for(const b of found){const name=lbl(b);if(out.reports.some(r=>r.test===name&&r.pages.includes(p.n))) continue;
         const ex=out.reports.find(r=>r.test===name);if(ex){ex.pages.push(p.n);ex.dates=[...new Set(ex.dates.concat(p.ds))];continue;}
         out.reports.push({test:name,pages:[p.n],dates:p.ds.slice(),billed:b.test(billedT)});}}
+    {const COVER={'Urea':[/\bRFT\b|\bKFT\b|RENAL|KIDNEY/,'RFT'],'Creatinine':[/\bRFT\b|\bKFT\b|RENAL|KIDNEY/,'RFT'],'Uric acid':[/\bRFT\b|\bKFT\b|RENAL|KIDNEY/,'RFT'],
+      'Phosphorus':[/\bRFT\b|\bKFT\b|RENAL|KIDNEY|ELECTROLYTE/,'RFT / electrolytes'],'Calcium':[/\bRFT\b|\bKFT\b|RENAL|KIDNEY|ELECTROLYTE/,'RFT / electrolytes'],'Albumin':[/\bLFT\b|LIVER|\bRFT\b|\bKFT\b/,'LFT / RFT'],
+      'Electrolytes':[/\bRFT\b|\bKFT\b|SODIUM|ELECTROLYTE/,'RFT / sodium'],'RBS (random blood sugar)':[/GRBS|\bRBS\b|GLUCOSE|BLOOD SUGAR/,'GRBS'],'Peripheral smear':[/\bCBC\b|\bCBP\b|COMPLETE BLOOD|HA?EMOGRAM/,'CBC / CBP']};
+      for(const r of out.reports){const cv=COVER[r.test];if(r.billed===false&&cv&&cv[0].test(billedT)){r.billed=true;r.via=cv[1];}}}
     if(!A.length) out.reports.forEach(r=>r.billed=null);
     const unb=out.reports.filter(r=>r.billed===false);
     if(out.reports.length&&A.length) out.checks.push({what:'Test reports in docket matched to the bill',status:unb.length?'Check':'OK',detail:unb.length?`${unb.length} report(s) with no billed test: ${unb.map(r=>r.test+' (page '+r.pages.join(', ')+')').join('; ')}`:`${out.reports.length} report type(s) — all billed`});
@@ -1596,7 +1690,7 @@ function pDocket(){
   <h3 style="font-size:15px;margin:18px 0 6px">Billed test reports — ${(dk.tests||[]).reduce((a,t)=>a+t.qty,0)} tests billed · ${(dk.tests||[]).reduce((a,t)=>a+Math.min(t.reports,t.qty),0)} reports raised</h3>
   ${(dk.tests||[]).length?`<table><tr><th>Billed test</th><th>Billed date(s)</th><th class="n">Qty</th><th class="n">Amount</th><th class="n">Reports / billed</th><th>Report page(s)</th><th>Report date(s)</th><th>Status</th><th>Pending date(s)</th></tr>${dk.tests.slice().sort((a,b)=>(a.status==='Report found')-(b.status==='Report found')).map(t=>`<tr><td>${esc(t.test)}</td><td>${t.billedDates.map(fmtD).join(', ')}</td><td class="n">${t.qty}</td><td class="n">${inr(t.amount)}</td><td class="n">${t.reports} / ${t.qty}</td><td>${t.pages.join(', ')||'—'}</td><td>${t.reportDates.map(fmtD).join(', ')||(t.pages.length?'no date':'—')}</td><td>${t.status==='Report found'?pill('OK'):`<span class="pill ${t.status==='Report pending'?'p-dis':'p-rev'}">${t.status}</span>`}</td><td>${t.pendingDates.map(fmtD).join(', ')}</td></tr>`).join('')}</table>`:'<p class="muted">No tests in the bill.</p>'}
   <h3 style="font-size:15px;margin:18px 0 6px">Reports in the docket → billed test</h3>
-  ${(dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Billed?</th></tr>${dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.billed?pill('OK'):r.billed===null?'<span class="muted">no bill</span>':'<span class="pill p-rev">Not billed — check</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified.</p>'}
+  ${(dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Billed?</th></tr>${dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.billed?pill('OK')+(r.via?' <span class="muted">(in '+esc(r.via)+')</span>':''):r.billed===null?'<span class="muted">no bill</span>':'<span class="pill p-rev">Not billed — check</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified.</p>'}
   <h3 style="font-size:15px;margin:18px 0 6px">Pouch / invoice — sale rate above ₹1,000 per unit</h3>
   ${(dk.pouch||[]).length?`<table><tr><th>Item</th><th class="n">Qty</th><th class="n">Sale rate</th><th class="n">Amount</th><th>Page(s)</th><th>Status</th></tr>${dk.pouch.map(e=>`<tr><td>${esc(e.desc)}</td><td class="n">${e.qty}</td><td class="n">${inr(e.rate)}</td><td class="n">${inr(e.amt)}</td><td>${e.pages.join(', ')||'—'}</td><td>${e.status==='Matched'?pill('OK'):`<span class="pill ${/pending/.test(e.status)?'p-dis':'p-rev'}">${esc(e.status)}</span>`}</td></tr>`).join('')}</table>`:'<p class="muted">No pharmacy item with sale rate above ₹1,000 per unit.</p>'}
   <h3 style="font-size:15px;margin:18px 0 6px">Page map</h3>
