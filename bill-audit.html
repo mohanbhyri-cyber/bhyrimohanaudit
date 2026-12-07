@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796661231";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796661661";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -204,6 +204,46 @@ function parseOcrBill(lines){
   return items;
 }
 
+// ---- KIMS "In Patient Final Bill — Detailed" (no line dates) and "IP Package Final Bill" ----
+var KIMS_MAIN=/^(Consultation Charges|Professional Charges|Ward Charges|Service Charges|Laboratory Charges|Radiology Charges|Investigation Charges|Pharmacy Charges|OT CHARGES|OT Charges|Procedure Charges|Blood Bank Charges|Equipment Charges|Miscellaneous Charges|Other Charges|Implant Charges|Package Charges|Cardiology Charges|Physiotherapy Charges|Dialysis Charges)$/i;
+var KIMS_ITEM=/^([A-Z][A-Z0-9\-]{2,10})\s+(.+?)\s+(?:(\d{8})\s+)?(-?\d+(?:\.\d+)?)\s*\*\s*(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})$/;
+var KIMS_HDR=/^(.+?)\s+(-?[\d,]+\.\d{2})$/;
+var KIMS_SKIP=/Patient Name|Admission No|Page \d+ of|Service Code|HSN|Hospitalisation Charges|Bill No|Consultant\s*:|^Address|UMR No|Referral|Printed|Prepared/i;
+var KIMS_MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+function kimsDate(s){const m=String(s||'').match(/(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/);if(!m) return '';const mo=KIMS_MON[m[2].toLowerCase()];if(!mo) return '';let y=m[3];if(y.length===2) y='20'+y;return y+'-'+String(mo).padStart(2,'0')+'-'+m[1].padStart(2,'0');}
+function parseKimsBill(lines){
+  const all=lines.join('\n');const items=[];const doa=kimsDate((all.match(/(?:Date Of Admission|Hospitalisation Charges From)[^\d]{0,30}(\d{1,2}-[A-Za-z]{3}-\d{2,4})/i)||[])[1]);
+  const isPkg=/IP Package Final Bill|Package Details/i.test(all);
+  const L=lines.map(r=>r.replace(/\s+/g,' ').trim());
+  if(isPkg){let mode='';
+    for(let i=0;i<L.length;i++){const s=L[i];if(!s) continue;
+      if(/^Package Details/i.test(s)){mode='pkg';continue;}if(/^Package Excludes/i.test(s)){mode='exc';continue;}if(/Pkg\+Pkg\.Exc|Grand Total|Receipt/i.test(s)){mode='';continue;}
+      if(mode==='pkg'){const m=s.match(/^([A-Z]{2,4}\d{3,5}[A-Z]?)\s+(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(.+?)\s+(?:\d{6}\s+)?([\d,]+\.\d{2})\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$/);
+        if(m){let desc=m[4];const nx=L[i+1]||'';if(nx&&!/[\d,]+\.\d{2}/.test(nx)&&!/^Package/i.test(nx)) desc+=' '+nx;
+          items.push({idx:i,date:kimsDate(m[2]),section:'Package Charges',sub:'',ref:'',code:m[1],desc:desc.trim(),qty:1,rate:num(m[5]),amount:num(m[5]),conc:num(m[6]),net:num(m[7]),pkgFrom:kimsDate(m[2]),pkgTo:kimsDate(m[3]),isReturn:false,isPharm:false,isConsult:false,isProc:true,raw:s});}}
+      else if(mode==='exc'){const m=s.match(/^([A-Z][A-Z0-9\-]{2,10})\s+(.+?)\s+(-?\d+(?:\.\d+)?)\s+(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2})(?:\s+(-?[\d,]+\.\d{2}))?(?:\s+(-?[\d,]+\.\d{2}))?$/);
+        if(m){const ph=/^[A-Z]{4}\d{2,3}$/.test(m[1])&&!/^(ROM|RNS|OTC|OTI|EME|HSP|ANS|DIE|HPT|PHA|LAB|BIO|HAE|MIC|RAD|XRA|USG|CTS|MRI)/.test(m[1]);
+          items.push({idx:i,date:doa,section:ph?'Pharmacy Charges':'Package Excludes',sub:'',ref:'',code:m[1],desc:m[2],qty:num(m[3]),rate:num(m[4]),amount:num(m[5]),isReturn:num(m[5])<0,isPharm:ph,isConsult:/^DM\d/.test(m[1]),raw:s});}}}
+    return items;}
+  let main='',sub='',mainTot=0,mainSum=0;
+  for(let i=0;i<L.length;i++){const s=L[i];if(!s) continue;
+    if(/^(Gross Amount|Net Amount|Total Receipt|Corp |Bill Was Closed|Emp Payable)/i.test(s)) break;
+    if(KIMS_SKIP.test(s)) continue;
+    let m=s.match(KIMS_ITEM);
+    if(m){const code=m[1],qty=num(m[4]),rate=num(m[5]),amount=num(m[6]);const ret=/Return/i.test(sub)||amount<0;
+      const pharm=/Pharmacy/i.test(main)&&!/^PHA0/.test(code)||/Pharmacy/i.test(sub)&&!/^PHA0/.test(code)&&/Pharmacy/i.test(main);
+      mainSum+=amount;
+      items.push({idx:i,date:doa,section:main,sub,ref:'',code,desc:m[2],qty:ret?-Math.abs(qty):qty,rate:Math.abs(rate),amount,isReturn:ret,isPharm:pharm,isConsult:/Consult/i.test(main)&&/^DM\d/.test(code),raw:s,noDate:true});continue;}
+    m=s.match(KIMS_HDR);
+    if(m&&!/\*/.test(s)){const t=m[1].trim();if(KIMS_MAIN.test(t)&&!(main&&mainSum<mainTot-0.5)){
+        // "Pharmacy Charges" under Service Charges is a sub-head (drug administration)
+        const nx=(L.slice(i+1).find(x=>x&&!KIMS_SKIP.test(x))||'');if(/^Pharmacy Charges$/i.test(t)&&/^PHA0/.test(nx)){sub=t;continue;}
+        main=t;sub='';mainTot=Math.abs(num(m[2]));mainSum=0;}else sub=t;continue;}
+    if(items.length&&!/[\d,]+\.\d{2}/.test(s)&&!/:/.test(s)&&items[items.length-1].idx>=i-3) items[items.length-1].desc+=' '+s;
+  }
+  return items;
+}
+
 function parseBill(lines){
   const items=[];let date='',section='',sub='';const head={};
   const all=lines.join('\n');
@@ -215,6 +255,11 @@ function parseBill(lines){
   const dt=re=>{const m=all.match(re);return m?{d:m[1],t:m[2]||'',ap:m[3]||''}:null};
   head.doaT=dt(/(?:Admitted Dt|Date Of Admission)[^\d]{0,40}(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(\d{1,2}:\d{2})\s*([AP]M)?/i);
   head.dodT=dt(/(?:Discharge Dt|Date Of Discharge)[^\d]{0,40}(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(\d{1,2}:\d{2})\s*([AP]M)?/i);
+  if(!head.patient||/Name/i.test(head.patient)) head.patient=g(/Patient Name\s*:?\s*(?:Mr|Mrs|Ms|Miss|Master|Baby)?\.?\s*([A-Z][A-Z .]+?)(?=\s{2,}|\s+(?:Spouse|UMR|Admission|Age|S-W-D)|\n|$)/m);
+  if(!head.consultant||/Age|Sex/i.test(head.consultant)) head.consultant=g(/Consultant\s*:?\s*(Dr\.?\s*[A-Z][A-Z .]+?)(?=\s{2,}|\s+(?:Age|Department|UMR)|\n|$)/m);
+  if(!head.dod) head.dod=g(/Discharge Date\s*:?\s*(\d{1,2}-[A-Za-z]{3}-\d{2,4})/i);
+  if(!head.dodT) head.dodT=(m=>m?{d:m[1],t:m[2],ap:m[3]||''}:null)(all.match(/Discharge Date\s*:?\s*(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+(\d{1,2}:\d{2})\s*([AP]M)?/i));
+  head.ward=g(/Admitted Ward\s*:?\s*([A-Z][A-Z .]+?)(?=\s*\/|\s{2,}|\n|$)/m);
   head.age=g(/(\d+Y\(s\)\s*\/\s*(?:Male|Female))/i);
   head.relation=g(/Relationship\s*:?\s*([A-Za-z]+)/);
   head.empNo=g(/Employee No\s*[: ]*\s*(\d+)/);
@@ -226,6 +271,7 @@ function parseBill(lines){
   head.discount=num(g(/DISCOUNT[^\n]*?([\d,]+\.\d\d)\s*$/im));
   head.discountText=g(/([^\n]*DISCOUNT[^\n]*)/i);
   head.net=num(g(/(?:Organization Due Amt|Due Amount|Net Amount|Net Payable)\s*:?\s*([\d,]+\.\d\d)/i));
+  if(!head.discount){const cm=all.match(/(?:Concession Amount|\(-\))\s*([\d,]+\.\d\d)/);if(cm) head.discount=num(cm[1]);}
   lines.forEach((raw,idx)=>{
     const L=raw.replace(/\s+/g,' ').trim(); if(!L) return;
     let m=L.match(DATE_RE);
@@ -250,6 +296,7 @@ function parseBill(lines){
       sub=L.replace(/\s[\d,]+\.\d\d$/,'');
     }
   });
+  if(items.length<3&&/In Patient Final Bill|IP Package Final Bill|Package Details/i.test(lines.join(' '))){const k=parseKimsBill(lines);if(k.length>items.length) return {head,items:k,kims:true};}
   if(items.length<3){const nd=lines.filter(l=>OCR_DLINE.test(l)).length;if(nd>=5){const o=parseOcrBill(lines);if(o.length>items.length) return {head,items:o,ocrBill:true};}}
   return {head,items};
 }
@@ -920,7 +967,7 @@ function cashAudit(before,after,PK,sel){
   const doa=sel.start||normDate(hd.doa||'')||days[0]||'';out.start=doa;
   const los=sel.los!=null&&sel.los!==''?+sel.los:Math.max(1,(pkg.ward||0)+(pkg.icu||0));out.los=los;
   const end=doa?addDays(doa,los-1):'';out.end=end;const last=days[days.length-1]||end;out.last=last;
-  out.stay=doa&&last?Math.round((new Date(last)-new Date(doa))/864e5)+1:days.length;
+  const dodN=normDate(hd.dod||'');out.stay=doa&&(dodN||last)?Math.round((new Date(dodN&&dodN>last?dodN:last)-new Date(doa))/864e5)+1:days.length;
   const incN=(pkg.inc||[]).map(x=>String(x).replace(/\s*-\s*\d+\s*$/,'').toUpperCase());
   const invN=String(pkg.inv||'').toUpperCase().split(',').map(x=>x.replace(/\s*-\s*\d+\s*$/,'').trim()).filter(x=>x.length>2&&!/^NIL|^0$/.test(x));
   const excT=(pkg.exc||[]).join(' | ').toUpperCase();
@@ -935,19 +982,19 @@ function cashAudit(before,after,PK,sel){
     if(l.isReturn||l.amount<0) return ['ret','Return / credit',''];
     if(doa&&l.date&&l.date>end) return ['beyond','After the package days',`package ${los} day(s) ended ${end} — charged at actuals`];
     if(doa&&l.date&&l.date<doa) return ['beyond','Before the package start','charged at actuals'];
-    if((typeof IMPLANT_RE!=='undefined'&&IMPLANT_RE.test(D))||implantCeil(D,pkg.name)||/IMPLANT|PROSTHES|\bMESH\b|BONE CEMENT|BONE GRAFT|\bSTENT\b|PACEMAKER|\bVALVE\b|OCCLUDER|COCHLEAR/.test(D)) return ['extra','Implant / device','implants are outside the package'];
+    if(!/\bBAG\b|\bSET\b|TUBE|CIRCUIT|CATHETER|CANNULA|SYRINGE|GLOVE|MASK/.test(D)&&((typeof IMPLANT_RE!=='undefined'&&IMPLANT_RE.test(D))||implantCeil(D,pkg.name)||/IMPLANT|PROSTHES|\bMESH\b|BONE CEMENT|BONE GRAFT|\bSTENT\b|PACEMAKER|\bVALVE\b|OCCLUDER|COCHLEAR/.test(D))) return ['extra','Implant / device','implants are outside the package'];
     if(/HIV|HBS ?AG|HCV/.test(D)&&/KIT|DISPOSABLE|CHARGES/.test(D)&&!/Laborator|INVESTIGATION/i.test(l.section)) return ['extra','HIV / HBsAg / HCV disposables','listed as excluded'];
     if(/\bPRBC\b|\bFFP\b|PLATELET CONC|RANDOM DONOR|SINGLE DONOR|\bSDP\b|\bRDP\b|WHOLE BLOOD|CRYO ?PPT|BLOOD BAG|PACKED (RED|CELL)|COMPONENT/.test(D)&&!/GROUP|SUGAR|CULTURE/.test(D)) return pkg.dept==='CTVS'?['inc','Blood (up to 5 units included)','']:['extra','Blood products','blood products & transfusion are outside the package'];
     if(/ASST|ASSIST/.test(D)&&/SURGEON|ANA?ESTH/.test(D)) return ['extra','Assistant surgeon / anaesthetist','charged as per hospital policy'];
     if(l.isConsult){if(isPrimary(l)) return ['inc','Primary consultant visit',''];return ['extra','Cross consultation','other specialist visits are excluded'];}
     if(l.isPharm){if(pkg.pharm===0) return ['extra','Medicines (not in package)','package has no pharmacy allowance'];return ['pharm','Medicines & consumables','counted against the pharmacy limit'];}
     if(/Ward|Room|Bed/i.test(l.section)||/ROOM RENT|BED CHARGE|WARD CHARGE|\bICU\b|\bCCU\b|\bHDU\b/.test(D)&&!CASH_SVC.test(D)){
-      const icu=/ICU|CCU|HDU|ICCU/.test(D);const q=Math.max(1,l.qty||1);
-      if(icu){roomUse.icu+=q;if(roomUse.icu>Math.max(pkg.icu||0,0)&&pkg.dept!=='CTVS') return ['extra','ICU days above the package',`package includes ${pkg.icu||0} ICU day(s)`];}
-      else{roomUse.ward+=q;if(!pkg.daycare&&roomUse.ward>Math.max(pkg.ward||0,1)+(pkg.dept==='CTVS'?99:0)) return ['extra','Room days above the package',`package includes ${pkg.ward} ward day(s)`];}
+      const icu=/ICU|CCU|HDU|ICCU/.test(D);const allow=icu?(pkg.dept==='CTVS'?99:(pkg.icu||0)):(pkg.dept==='CTVS'?99:(pkg.daycare?1:Math.max(pkg.ward||0,1)));
+      if(Math.abs(l.qty||1)>allow) return ['split',icu?'ICU days above the package':'Room days above the package',`package includes ${allow} ${icu?'ICU':'ward'} day(s)`,allow];
       return ['inc','Room / ICU stay',''];}
     if(/Laborator|INVESTIGATION|Radiolog|Imaging|Patholog|Biochem|Microbio|Haemat|Hemat|X-?RAY|SCAN|ULTRASOUND|\bCT\b|\bMRI\b/i.test(l.section)||/^(LB|RI|BIO|HAE|HEM|MIC|PAT|XRA|USG|CTS|MRI|SER|CLI)\d/i.test(l.code||'')){
       if(invN.length&&inList(D,invN)) return ['inc','Investigation in the package',''];
+      {const f=cashWords(D)[0];const hit=f&&invN.find(x=>cashWords(x)[0]===f);if(hit) return ['inc','Investigation in the package (similar)',`package lists ${hit}`];}
       if(/Routine/i.test(pkg.inv)) return ['inc','Routine investigation (package)','non-cardiac / special tests are extra — check'];
       return ['extra','Investigation not in the package',/PRE.?OP/.test(excT)?'pre-operative investigations are excluded':'only the listed investigations are included'];}
     if(CASH_SPECIAL.test(D)&&!inList(D,incN)) return ['extra','Special equipment / disposable','not in the package inclusions'];
@@ -958,7 +1005,14 @@ function cashAudit(before,after,PK,sel){
   }
   // ---- before conversion: expected package bill ----
   let inc=0,extra=0,beyond=0,pharm=0,ret=0;const byKind={};
-  for(const l of B){const [k,what,why]=classify(l);out.rows.push({l,k,what,why});
+  const incQ={};(pkg.inc||[]).forEach(x=>{const m=String(x).match(/^(.*?)\s*-\s*(\d+)\s*$/);if(m) incQ[m[1].toUpperCase()]=+m[2];});
+  const qtyOver=(l)=>{for(const [n,q] of Object.entries(incQ)){if(/^OT\b/.test(n)) continue;const w=cashWords(n);if(!w.length) continue;const lw=new Set(cashWords(l.desc));if(w.filter(t=>lw.has(t)).length>=Math.ceil(w.length*0.8)&&Math.abs(l.qty)>q&&l.rate>0) return {q,n};}return null;};
+  const part=(l,amt,qty)=>Object.assign({},l,{amount:Math.round(amt*100)/100,qty});
+  for(const l0 of B){let [k,what,why,allow]=classify(l0);const l=l0;
+    if(k==='split'){const r=Math.abs(l.amount)/Math.abs(l.qty||1);const a=part(l,r*allow,allow),b=part(l,l.amount-r*allow,Math.abs(l.qty)-allow);
+      out.rows.push({l:a,k:'inc',what:'Room / ICU stay (package days)',why:''});inc+=a.amount;out.rows.push({l:b,k:'beyond',what,why});beyond+=b.amount;continue;}
+    if(k==='inc'){const o=qtyOver(l);if(o){const a=part(l,l.rate*o.q,o.q),b=part(l,l.amount-l.rate*o.q,Math.abs(l.qty)-o.q);out.rows.push({l:a,k:'inc',what,why});inc+=a.amount;out.rows.push({l:b,k:'extra',what:'Quantity above the package',why:`package includes ${o.q}`});extra+=b.amount;byKind['Quantity above the package']=(byKind['Quantity above the package']||0)+b.amount;continue;}}
+    out.rows.push({l,k,what,why});
     if(k==='inc') inc+=l.amount;else if(k==='extra'){extra+=l.amount;byKind[what]=(byKind[what]||0)+l.amount;}else if(k==='beyond') beyond+=l.amount;else if(k==='pharm') pharm+=l.amount;else ret+=l.amount;}
   const pharmRet=B.filter(l=>l.isPharm&&(l.isReturn||l.amount<0)&&(!doa||!l.date||(l.date>=doa&&l.date<=end))).reduce((s,l)=>s+l.amount,0);
   const pharmNet=pharm+pharmRet;const lim=pkg.pharm;const pex=lim==null?0:Math.max(0,pharmNet-lim);
@@ -969,7 +1023,7 @@ function cashAudit(before,after,PK,sel){
   const pl=A.filter(l=>!l.isReturn&&!l.isPharm&&l.amount>=0.3*(out.amount||0)&&(/Package/i.test(l.section)||/PACKAGE|PKG/i.test(l.desc)||pkg.codes.some(c=>String(l.desc+' '+l.code).toUpperCase().includes(c))||(cands[0]&&cands[0].line===l)));
   const pAmt=pl.reduce((s,l)=>s+l.amount,0);out.after={total:A.reduce((s,l)=>s+l.amount,0),pkgLines:pl,pkgAmt:pAmt};
   roomUse.ward=0;roomUse.icu=0;
-  for(const l of A){if(pl.includes(l)){out.arows.push({l,k:'pkg',what:'Package charge',why:''});continue;}const [k,what,why]=classify(l);out.arows.push({l,k,what,why});}
+  for(const l of A){if(pl.includes(l)){out.arows.push({l,k:'pkg',what:'Package charge',why:''});continue;}let [k,what,why]=classify(l);if(k==='split') k='beyond';out.arows.push({l,k,what,why});}
   const C=(status,what,detail,amt)=>out.checks.push({status,what,detail,amt:amt==null?null:Math.round(amt*100)/100});
   C('Info','Package',`${pkg.codes.join(' / ')||'(no code)'} ${pkg.name} — ${pkg.dept}${pkg.eff?' · rates '+pkg.eff:''} · found by ${out.pkgWhy}`,null);
   if(cands.length>1&&!sel.id&&cands[1].score>=cands[0].score-10) C('Check','Package choice',`Other close matches: ${cands.slice(1,4).map(c=>(c.p.codes[0]||'')+' '+c.p.name).join('; ')} — pick the right one above`,null);
@@ -979,6 +1033,13 @@ function cashAudit(before,after,PK,sel){
   if(out.stay>los&&!pkg.daycare) C('Check','Stay beyond the package',`Stayed ${out.stay} day(s); package covers ${los} day(s) (${pkg.ward||0} ward + ${pkg.icu||0} ICU) — days after ${end} are charged at actuals`,beyond);
   if(pkg.daycare&&out.stay>1) C('Check','Day-care package with an overnight stay',`Stayed ${out.stay} day(s) on a day-care package — the extra days are charged at actuals`,beyond);
   if(lim!=null&&B.length) C(pex>0?'Check':'OK','Pharmacy limit',lim?`Medicines in the package days ₹${pharmNet.toLocaleString('en-IN',{maximumFractionDigits:2})} vs limit ₹${lim.toLocaleString('en-IN')}${pex>0?' — excess ₹'+pex.toLocaleString('en-IN',{maximumFractionDigits:2})+' payable by the patient':' — within the limit'}`:'No medicines included — all medicines are charged at actuals',pex);
+  {const sp=out.rows.filter(r=>r.k==='pharm'&&r.l.amount>0&&CASH_SPECIAL.test(r.l.desc));if(sp.length&&lim){const a=sp.reduce((s,r)=>s+r.l.amount,0);const covered=sp.filter(r=>{const w=cashWords(r.l.desc)[0];return w&&incN.some(x=>cashWords(x)[0]===w);});const ca=covered.reduce((s,r)=>s+r.l.amount,0);
+    C('Check','Special disposables in pharmacy',`${sp.map(r=>r.l.desc.split(/\s{2,}|\(/)[0]+' ₹'+r.l.amount.toLocaleString('en-IN',{maximumFractionDigits:2})).join('; ')} — counted against the medicine limit.${ca?` The package lists ${covered.map(r=>cashWords(r.l.desc)[0]).join(', ')} as included: if that covers the disposable, medicines above the limit would be ₹${Math.max(0,pharmNet-ca-lim).toLocaleString('en-IN',{maximumFractionDigits:2})} instead of ₹${pex.toLocaleString('en-IN',{maximumFractionDigits:2})}.`:''}`,null);}}
+  {const ot=B.find(l=>/^OT\s*-?\s*(\d+(?:\.\d+)?)\s*HOUR/i.test(l.desc));const ph=String(pkg.ot||'').match(/(\d+)(?:\s*(1\/2|½))?/);
+    if(ot&&ph){const bh=+ot.desc.match(/(\d+(?:\.\d+)?)\s*HOUR/i)[1];const pk=+ph[1]+(ph[2]?0.5:0);if(bh>pk) C('Check','OT time above the package',`Billed ${ot.desc} (₹${ot.amount.toLocaleString('en-IN')}); package includes OT ${pkg.ot}. Extra OT time is chargeable as per hospital tariff — check the OT register.`,null);}}
+  {const as=out.rows.filter(r=>/Assistant/i.test(r.what));if(as.length){const a=as.reduce((s,r)=>s+r.l.amount,0);C('Check','Assistant surgeon / anaesthetist',`₹${a.toLocaleString('en-IN')} billed — the package says these are "as per hospital policy". Counted as chargeable; untick if your policy includes them.`,a);}}
+  {const pf=A.find(l=>l.pkgTo);if(pf&&dodN&&dodN>pf.pkgTo) C('Check','Package period vs discharge',`Package bill covers ${pf.pkgFrom} to ${pf.pkgTo}; discharged ${dodN} — the extra day(s) should be billed at actuals`,null);}
+  {const cc=A.reduce((s,l)=>s+(l.conc||0),0)||((after&&after.head&&after.head.discount)||0);if(cc) C('Check','Concession on the package',`Concession ₹${cc.toLocaleString('en-IN')} given — check the approval (patient paid ₹${(out.amount-cc).toLocaleString('en-IN')} for the package)`,cc);}
   if(B.length) C('Info','Expected package bill (from the open bill)',`Package ₹${out.amount.toLocaleString('en-IN')} + extras ₹${extra.toLocaleString('en-IN',{maximumFractionDigits:2})} + after-package days ₹${beyond.toLocaleString('en-IN',{maximumFractionDigits:2})} + pharmacy above limit ₹${pex.toLocaleString('en-IN',{maximumFractionDigits:2})}${otherRet?' − returns ₹'+(-otherRet).toLocaleString('en-IN',{maximumFractionDigits:2}):''}`,out.expected);
   if(B.length) C(out.before.total>out.expected?'Info':'Check','Open bill vs package',`Open bill ₹${out.before.total.toLocaleString('en-IN',{maximumFractionDigits:2})} vs expected package bill ₹${out.expected.toLocaleString('en-IN',{maximumFractionDigits:2})} — ${out.before.total>out.expected?'package saves the patient ₹'+(out.before.total-out.expected).toLocaleString('en-IN',{maximumFractionDigits:2}):'package costs more than the open bill — check that the package suits this case'}`,out.before.total-out.expected);
   if(A.length){
@@ -1493,7 +1554,7 @@ function run(){
 }
 const TABS=[['sum','Summary'],['find','Findings'],['docket','Docket audit'],['visits','Consultation visits / day'],['np','Non-payable list'],['cmp','Before vs After'],['proc','Procedures'],['cash','Cash packages'],['lines','Converted bill lines'],['check','Audit checklist'],['report','Audit report'],['raw','Extracted text']];
 let curTab='sum';
-function renderCash(){const R=S.res;const X=cashRun();const h=(R.after||R.before).head||{};
+function renderCash(){const R=S.res;const X=cashRun();const ha=(R.after&&R.after.head)||{},hb=(R.before&&R.before.head)||{};const h=Object.assign({},hb,Object.fromEntries(Object.entries(ha).filter(([k,v])=>v)));
   $('hdr').innerHTML=[['Patient',h.patient],['Admission No',h.admission],['Consultant',h.consultant],['DOA / DOD',(h.doa||'—')+' / '+(h.dod||'—')],['Package',X.pkg?(X.pkg.codes[0]||'')+' '+X.pkg.name:'not found — pick it in the tab']].map(([l,v])=>`<div><span class="muted">${l}:</span> <b>${esc(v||'—')}</b></div>`).join('');
   const k=[];if(R.before) k.push(['Open bill (before conversion)',inr(X.before?X.before.total:0),'']);
   if(X.pkg) k.push(['Package — '+(CASH_CAT_LABEL[X.cat]||X.cat),inr(X.amount),'']);
@@ -1820,7 +1881,7 @@ function pCash(){
   </table></div></div>
   <h3 style="font-size:14px;margin:10px 0 4px">Checks</h3>
   <table><tr><th>Status</th><th>Check</th><th>Detail</th><th class="n">₹</th></tr>${X.checks.map(c=>`<tr><td>${pill2(c.status)}</td><td>${esc(c.what)}</td><td>${esc(c.detail)}</td><td class="n">${c.amt==null?'':inr(c.amt)}</td></tr>`).join('')}</table>
-  ${R.before?`<details open><summary><b>Before conversion — open bill split</b> (${X.rows.length} lines)</summary>${tbl(X.rows.slice().sort((a,b)=>(a.k==='inc')-(b.k==='inc')||a.l.date.localeCompare(b.l.date)))}</details>`:''}
+  ${R.before?(()=>{const ph=X.rows.filter(r=>r.k==='pharm'),ot=X.rows.filter(r=>r.k!=='pharm').sort((a,b)=>(a.k==='inc')-(b.k==='inc')||String(a.l.date).localeCompare(String(b.l.date)));return `<details open><summary><b>Before conversion — open bill split</b> (${X.rows.length} lines)</summary>${tbl(ot)}${ph.length?`<details style="margin-top:6px"><summary>Medicines &amp; consumables counted against the limit — ${ph.length} line(s), ${inr(ph.reduce((s,r)=>s+r.l.amount,0))}${X.before.pharmLimit!=null?' · limit '+inr(X.before.pharmLimit):''}</summary>${tbl(ph)}</details>`:''}</details>`;})():''}
   ${R.after?`<details><summary><b>After conversion — package bill lines</b> (${X.arows.length})</summary>${tbl(X.arows,true)}</details>`:''}`}
   <details style="margin-top:12px"><summary><b>All cash packages</b> (${CASHPK.length}) — rate card</summary><input id="c-q" placeholder="search code / name / department" style="width:320px;margin:6px 0"><div id="c-card"></div></details>`;
   const card=q=>{q=String(q||'').toUpperCase();const L=CASHPK.filter(x=>!q||(x.codes.join(' ')+' '+x.name+' '+x.dept).toUpperCase().includes(q));
