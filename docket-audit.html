@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796662787";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796662972";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -941,7 +941,8 @@ function cashAudit(before,after,PK,sel){
   const src=B.length?B:A;const hw=String(((before||after||{}).head||{}).ward||((after||{}).head||{}).ward||'').toUpperCase();
   const occW=/DAY ?CARE/.test(hw)?'DAYCARE':/SUITE/.test(hw)?'SUITE':/DELUX/.test(hw)?'DELUXE':/TWIN|SHARING|SEMI/.test(hw)?'TWIN':/SINGLE|PRIVATE/.test(hw)?'SINGLE':/GENERAL/.test(hw)?'GENERAL':'';
   const occ=occW||cashCat(src)||cashCat(A);const keys=Object.keys(pkg.rates);
-  let cat=sel.cat||(keys.length===1?keys[0]:(occ&&pkg.rates[occ]!=null?occ:(occ==='SINGLE_NONAC'&&pkg.rates.SINGLE?'SINGLE':(pkg.rates.GENERAL?'GENERAL':keys[0]))));
+  const pAmt0=A.filter(l=>/Package/i.test(l.section)&&!l.isPharm&&l.amount>0).reduce((s,l)=>s+l.amount,0);const billedCat=pAmt0?keys.find(k=>Math.abs(pkg.rates[k]-pAmt0)<1):null;out.billedCat=billedCat;
+  let cat=sel.cat||billedCat||(keys.length===1?keys[0]:(occ&&pkg.rates[occ]!=null?occ:(occ==='SINGLE_NONAC'&&pkg.rates.SINGLE?'SINGLE':(pkg.rates.GENERAL?'GENERAL':keys[0]))));
   out.cat=cat;out.occ=occ;out.amount=pkg.rates[cat]||0;
   const days=[...new Set(src.map(l=>l.date).filter(Boolean))].sort();const hd=(before||after).head||{};
   const doa=sel.start||normDate(hd.doa||'')||days[0]||'';out.start=doa;
@@ -968,6 +969,7 @@ function cashAudit(before,after,PK,sel){
     if(/ASST|ASSIST/.test(D)&&/SURGEON|ANA?ESTH/.test(D)) return ['extra','Assistant surgeon / anaesthetist','charged as per hospital policy'];
     if(l.isConsult){if(isPrimary(l)) return ['inc','Primary consultant visit',''];return ['extra','Cross consultation','other specialist visits are excluded'];}
     if(l.isPharm&&l.amount>=1500&&(pkg.dept==='Cardiology'||/PTCA|ANGIO|PTRA|PTA|PBMV|DEVICE|CLOSURE|AICD|CRT|PACEMAKER|PPI/i.test(pkg.name))&&/BALLOON|GUIDE ?WIRE|ROTAWIRE|\bWIRE\b|CATHETER|SHEATH|LITHOTRIP|ROTA|ATHERECTOMY|IMAGING|IVUS|\bOCT\b|INTRA ?AORTIC|IABP|STENT|\bDES\b|MICROCATH|INFLATION|TORQUE|GUIDING|ANGIOPLASTY|LAUNCHER|INTRODUCER|FILTER|SNARE|OCCLUDER/.test(D)) return ['extra','Cath lab device','the package includes only one sheath, guiding catheter, wire and PTCA balloon — check which item was the package set'];
+    if(l.isPharm&&l.amount>=5000&&(pkg.dept==='CTVS'||/CABG|VALVE|AVR|MVR|DVR|BYPASS|CARDIAC SURG|OPEN HEART/i.test(pkg.name))&&/INTRA ?AORTIC|\bIABP\b|OXYGENATOR|OCTOPUS|STABILI[SZ]ER|STARFISH|URCHIN|\bVALVE\b|ANNULOPLASTY|\bRING\b|VASCULAR GRAFT|\bGRAFT\b|PERFUSION|CARDIOPLEGIA|HEMOCONCENTRATOR|CELL SAVER|BLOWER|MISTER|AORTIC PUNCH/.test(D)) return ['extra','Cardiac surgery device','IABP, oxygenator, stabiliser, valves / rings / grafts are charged outside the package'];
     if(l.isPharm){if(pkg.pharm===0) return ['extra','Medicines (not in package)','package has no pharmacy allowance'];return ['pharm','Medicines & consumables','counted against the pharmacy limit'];}
     if(/Ward|Room|Bed/i.test(l.section)||/ROOM RENT|BED CHARGE|WARD CHARGE|\bICU\b|\bCCU\b|\bHDU\b/.test(D)&&!CASH_SVC.test(D)){
       const icu=/ICU|CCU|HDU|ICCU/.test(D);const tot=pkg.daycare?1:Math.max((pkg.ward||0)+(pkg.icu||0),1);const shared=/^(CTVS|Cardiology)$/.test(pkg.dept)||!(pkg.icu>0);
@@ -1028,7 +1030,7 @@ function cashAudit(before,after,PK,sel){
   if(cands.length>1&&!sel.id&&cands[1].score>=cands[0].score-10) C('Check','Package choice',`Other close matches: ${cands.slice(1,4).map(c=>(c.p.codes[0]||'')+' '+c.p.name).join('; ')} — pick the right one above`,null);
   if(pkg.note) C('Check','Rate card note',pkg.note,null);
   if(!pkg.rates[cat]) C('Check','Room category',`No ${CASH_CAT_LABEL[cat]||cat} rate in this package — choose the category above`,null);
-  if(occ&&pkg.rates[occ]!=null&&occ!==cat) C('Check','Room category',`Patient stayed in ${CASH_CAT_LABEL[occ]}; package priced at ${CASH_CAT_LABEL[cat]} (₹${(pkg.rates[occ]||0).toLocaleString('en-IN')} vs ₹${out.amount.toLocaleString('en-IN')})`,(pkg.rates[occ]||0)-out.amount);
+  if(occ&&pkg.rates[occ]!=null&&occ!==cat) C('Check','Room category',`Room on the bill: ${CASH_CAT_LABEL[occ]}; package priced at ${CASH_CAT_LABEL[cat]}${billedCat===cat?' (the category the hospital billed) — confirm the patient opted for this category':''} (₹${(pkg.rates[occ]||0).toLocaleString('en-IN')} vs ₹${out.amount.toLocaleString('en-IN')})`,(pkg.rates[occ]||0)-out.amount);
   if(out.stay>los&&!pkg.daycare) C('Check','Stay beyond the package',`Stayed ${out.stay} day(s); package covers ${los} day(s) (${pkg.ward||0} ward + ${pkg.icu||0} ICU) — days after ${end} are charged at actuals`,beyond);
   if(pkg.daycare&&out.stay>1) C('Check','Day-care package with an overnight stay',`Stayed ${out.stay} day(s) on a day-care package — the extra days are charged at actuals`,beyond);
   if(lim!=null&&B.length) C(pex>0?'Check':'OK','Pharmacy limit',lim?`Medicines in the package days ₹${pharmNet.toLocaleString('en-IN',{maximumFractionDigits:2})} vs limit ₹${lim.toLocaleString('en-IN')}${pex>0?' — excess ₹'+pex.toLocaleString('en-IN',{maximumFractionDigits:2})+' payable by the patient':' — within the limit'}`:'No medicines included — all medicines are charged at actuals',pex);
