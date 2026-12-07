@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796661661";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796661910";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -905,7 +905,7 @@ function insTotals(T,opt){
 // ===== Cash packages (hospital's own package tariff): open bill → expected package bill → check the package bill =====
 var CASH_CATS=['DAYCARE','GENERAL','TWIN','SINGLE_NONAC','SINGLE','DELUXE','SUITE'];
 var CASH_CAT_LABEL={DAYCARE:'Day care',GENERAL:'General ward',TWIN:'Twin sharing',SINGLE_NONAC:'Single non-AC',SINGLE:'Single',DELUXE:'Deluxe',SUITE:'Suite'};
-function cashWords(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9+ ]/g,' ').split(/\s+/).filter(w=>w.length>=3&&!/^(AND|WITH|THE|FOR|PKG|PACKAGE|DAY|CARE|DC|UNILATERAL|SURGERY|PROCEDURE)$/.test(w));}
+function cashWords(s){return String(s||'').toUpperCase().replace(/SINGLE VESSEL|ONE VESSEL|\bSVD\b/g,' 1VD ').replace(/DOUBLE VESSEL|TWO VESSEL|\bDVD\b/g,' 2VD ').replace(/TRIPLE VESSEL|THREE VESSEL|\bTVD\b/g,' 3VD ').replace(/CORONARY ANGIOPLASTY/g,' PTCA ').replace(/\b(1|ONE|SINGLE)\s*(DES\s*)?STENTS?\b/g,' 1VD STENT ').replace(/\b(2|TWO)\s*(DES\s*)?STENTS?\b/g,' 2VD STENT ').replace(/\b(3|THREE)\s*(DES\s*)?STENTS?\b/g,' 3VD STENT ').replace(/CORONARY ANGIOGRA(M|PHY)/g,' CAG ').replace(/[^A-Z0-9+ ]/g,' ').split(/\s+/).filter(w=>(w.length>=3||/^[A-Z]{2}$/.test(w)&&!/^(OF|IN|BY|TO|OR|ON|AT|AN|AS|IS|NO|DR|MR|MS)$/.test(w))&&!/^(AND|WITH|THE|FOR|PKG|PACKAGE|DAY|CARE|DC|UNILATERAL|SURGERY|PROCEDURE)$/.test(w));}
 function cashFind(PK,lines){ // ranked package candidates from bill lines
   const out=new Map();const add=(p,score,why,l)=>{const c=out.get(p.id);if(!c||c.score<score) out.set(p.id,{p,score,why,line:l});};
   for(const l of lines){const D=String(l.desc||'').toUpperCase()+' '+String(l.code||'').toUpperCase();
@@ -913,7 +913,7 @@ function cashFind(PK,lines){ // ranked package candidates from bill lines
       if(p.codes.some(c=>D.includes(c))){add(p,100,'code '+p.codes.find(c=>D.includes(c))+' on the bill',l);continue;}
       const big=/Package|Procedure|Surgery|OT/i.test(l.section)||/PACKAGE|PKG/i.test(D)||l.amount>=15000;if(!big) continue;
       const w=cashWords(p.name);if(!w.length) continue;const lw=new Set(cashWords(D));const hit=w.filter(x=>lw.has(x)).length;const sc=Math.round(hit/w.length*80);
-      if(hit&&sc>=50) add(p,sc+(/PACKAGE|PKG/i.test(D)?10:0),'name matches "'+String(l.desc).slice(0,50)+'"',l);}}
+      if(hit&&(sc>=50||(sc>=40&&/Package/i.test(l.section)))) add(p,sc+(/PACKAGE|PKG/i.test(D)?10:0),'name matches "'+String(l.desc).slice(0,50)+'"',l);}}
   return [...out.values()].sort((a,b)=>b.score-a.score);}
 function cashCat(lines){ // room category occupied, by days
   const n={};for(const l of lines){if(l.isReturn||l.isPharm||!/Ward|Room|Bed/i.test(l.section)||/ICU|CCU|HDU|NICU|PICU|MICU|SICU/i.test(l.desc)) continue;const D=String(l.desc).toUpperCase();
@@ -924,8 +924,16 @@ var CASH_SPECIAL=/HARMONIC|LIGASURE|COBLAT|LASER|DEBRIDER|CUSA|NERVE MONITOR|ION
 function cashAudit(before,after,PK,sel){
   sel=sel||{};const B=before?before.items:[],A=after?after.items:[];const out={checks:[],rows:[],arows:[]};
   const cands=cashFind(PK,A.concat(B));out.cands=cands.slice(0,8);
-  const pkg=sel.id?PK.find(p=>p.id===sel.id):(cands[0]&&cands[0].p);out.pkg=pkg||null;out.pkgWhy=sel.id?'chosen by you':(cands[0]?cands[0].why:'');
-  if(!pkg) return out;
+  let pkg=sel.id?PK.find(p=>p.id===sel.id):(cands[0]&&cands[0].p);out.pkg=pkg||null;out.pkgWhy=sel.id?'chosen by you':(cands[0]?cands[0].why:'');
+  let pk2=pkg;
+  if(!pk2&&!sel.id){const pl0=A.find(l=>/Package/i.test(l.section)&&l.amount>0&&!l.isPharm);
+    if(pl0){const occ0=cashCat(B.length?B:A)||'GENERAL';const d=pl0.pkgFrom&&pl0.pkgTo?Math.round((new Date(pl0.pkgTo)-new Date(pl0.pkgFrom))/864e5)+1:1;
+      pk2={id:'BILL:'+(pl0.code||'PKG'),codes:pl0.code?[pl0.code]:[],dept:'(not in the rate card)',name:pl0.desc,rates:{[occ0]:pl0.amount},ward:d,icu:0,daycare:d<=1,pharm:null,inv:'',surgeon:{},anaes:{},inc:[],exc:[],src:'package bill',fromBill:true,note:'This package code is not in the uploaded rate card — the package bill amount and dates are used. Add the package rate card for a full check.'};
+      out.pkgWhy='package bill (code '+(pl0.code||'—')+' not in the rate card)';}}
+  const pkg0=pkg;pkg=pk2;out.pkg=pkg||null;
+  if(!pkg){const tb=B.reduce((s,l)=>s+l.amount,0),ta=A.reduce((s,l)=>s+l.amount,0);out.before={total:tb,inc:0,extra:0,beyond:0,pharm:0,pharmLimit:null,pharmExcess:0,otherRet:0,byKind:{}};out.after={total:ta,pkgLines:[],pkgAmt:0};out.expected=null;
+    const pls=A.filter(l=>/Package/i.test(l.section)).map(l=>(l.code||'')+' '+l.desc).join('; ');
+    out.checks.push({status:'Check',what:'Package not found',detail:(pls?'Package bill shows: '+pls+'. ':'')+'No matching package in the rate card — type the package code or name above.',amt:null});return out;}
   const src=B.length?B:A;const occ=cashCat(src)||cashCat(A);const keys=Object.keys(pkg.rates);
   let cat=sel.cat||(keys.length===1?keys[0]:(occ&&pkg.rates[occ]!=null?occ:(occ==='SINGLE_NONAC'&&pkg.rates.SINGLE?'SINGLE':(pkg.rates.GENERAL?'GENERAL':keys[0]))));
   out.cat=cat;out.occ=occ;out.amount=pkg.rates[cat]||0;
