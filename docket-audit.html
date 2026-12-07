@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796662403";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796662787";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -916,7 +916,8 @@ function cashFind(PK,lines){ // ranked package candidates from bill lines
       const big=/Package|Procedure|Surgery|OT/i.test(l.section)||/PACKAGE|PKG/i.test(D)||l.amount>=15000;if(!big) continue;
       const w=cashWords(p.name);if(!w.length) continue;const lw=new Set(cashWords(D));const hit=w.filter(x=>lw.has(x)).length;const sc=Math.round(hit/w.length*80);
       const amtHit=/Package/i.test(l.section)&&Object.values(p.rates).some(v=>Math.abs(v-l.amount)<1);
-      if(hit&&(sc>=50||(sc>=40&&/Package/i.test(l.section)))) add(p,sc+(amtHit?30:0)+(/PACKAGE|PKG/i.test(D)?10:0),'name matches "'+String(l.desc).slice(0,50)+'"',l);}}
+      const lws=cashWords(D.replace(/\b[A-Z]{2,4}\d{3,5}[A-Z]?\b/g,' '));let sc2=sc;if(/Package/i.test(l.section)&&lws.length&&lws.every(x=>w.includes(x))) sc2=Math.max(sc,60);
+      if(hit&&(sc2>=50||(sc2>=40&&/Package/i.test(l.section)))) add(p,sc2+(amtHit?30:0)+(/PACKAGE|PKG/i.test(D)?10:0),'name matches "'+String(l.desc).slice(0,50)+'"',l);}}
   return [...out.values()].sort((a,b)=>b.score-a.score);}
 function cashCat(lines){ // room category occupied, by days
   const n={};for(const l of lines){if(l.isReturn||l.isPharm||!/Ward|Room|Bed/i.test(l.section)||/ICU|CCU|HDU|NICU|PICU|MICU|SICU/i.test(l.desc)) continue;const D=String(l.desc).toUpperCase();
@@ -955,7 +956,7 @@ function cashAudit(before,after,PK,sel){
   const cons=String(hd.consultant||'').toUpperCase().replace(/^DR\.?\s*/,'');
   const primary=Object.keys(docs).sort((a,b)=>docs[b]-docs[a])[0]||'';
   const isPrimary=l=>{const D=String(l.desc).toUpperCase();return (cons&&cons.split(/\s+/).filter(w=>w.length>3).some(w=>D.includes(w)))||norm(l.desc)===primary;};
-  const roomUse={ward:0,icu:0};
+  const roomUse={ward:0,icu:0,pool:0};
   function classify(l){
     const D=String(l.desc||'').toUpperCase();
     if(l.isReturn||l.amount<0) return ['ret','Return / credit',''];
@@ -969,7 +970,10 @@ function cashAudit(before,after,PK,sel){
     if(l.isPharm&&l.amount>=1500&&(pkg.dept==='Cardiology'||/PTCA|ANGIO|PTRA|PTA|PBMV|DEVICE|CLOSURE|AICD|CRT|PACEMAKER|PPI/i.test(pkg.name))&&/BALLOON|GUIDE ?WIRE|ROTAWIRE|\bWIRE\b|CATHETER|SHEATH|LITHOTRIP|ROTA|ATHERECTOMY|IMAGING|IVUS|\bOCT\b|INTRA ?AORTIC|IABP|STENT|\bDES\b|MICROCATH|INFLATION|TORQUE|GUIDING|ANGIOPLASTY|LAUNCHER|INTRODUCER|FILTER|SNARE|OCCLUDER/.test(D)) return ['extra','Cath lab device','the package includes only one sheath, guiding catheter, wire and PTCA balloon — check which item was the package set'];
     if(l.isPharm){if(pkg.pharm===0) return ['extra','Medicines (not in package)','package has no pharmacy allowance'];return ['pharm','Medicines & consumables','counted against the pharmacy limit'];}
     if(/Ward|Room|Bed/i.test(l.section)||/ROOM RENT|BED CHARGE|WARD CHARGE|\bICU\b|\bCCU\b|\bHDU\b/.test(D)&&!CASH_SVC.test(D)){
-      const icu=/ICU|CCU|HDU|ICCU/.test(D);const allow=icu?(pkg.dept==='CTVS'?99:(pkg.icu||(pkg.dept==='Cardiology'?Math.max(pkg.ward||0,1):0))):(pkg.dept==='CTVS'?99:(pkg.daycare?1:Math.max(pkg.ward||0,1)));
+      const icu=/ICU|CCU|HDU|ICCU/.test(D);const tot=pkg.daycare?1:Math.max((pkg.ward||0)+(pkg.icu||0),1);const shared=/^(CTVS|Cardiology)$/.test(pkg.dept)||!(pkg.icu>0);
+      const bed=/BED CHARGE|ROOM RENT|ROOM CHARGE|ICU CHARGE|CCU CHARGE|HDU CHARGE|WARD CHARGE|SUITE|DELUXE/.test(D);let allow;
+      if(bed){if(shared){const left=Math.max(0,tot-roomUse.pool);allow=Math.min(left,Math.abs(l.qty||1));roomUse.pool+=allow;}else allow=icu?(pkg.icu||0):Math.max(pkg.ward||0,1);}
+      else allow=icu?(shared?tot:(pkg.icu||0)):tot;
       if(Math.abs(l.qty||1)>allow) return ['split',icu?'ICU days above the package':'Room days above the package',`package includes ${allow} ${icu?'ICU':'ward'} day(s)`,allow];
       return ['inc','Room / ICU stay',''];}
     if(/Laborator|INVESTIGATION|Radiolog|Imaging|Patholog|Biochem|Microbio|Haemat|Hemat|X-?RAY|SCAN|ULTRASOUND|\bCT\b|\bMRI\b/i.test(l.section)||/^(LB|RI|BIO|HAE|HEM|MIC|PAT|XRA|USG|CTS|MRI|SER|CLI)\d/i.test(l.code||'')){
@@ -1010,7 +1014,7 @@ function cashAudit(before,after,PK,sel){
   // ---- after conversion: the package bill ----
   const pl=A.filter(l=>!l.isReturn&&!l.isPharm&&l.amount>=0.3*(out.amount||0)&&(/Package/i.test(l.section)||/PACKAGE|PKG/i.test(l.desc)||pkg.codes.some(c=>String(l.desc+' '+l.code).toUpperCase().includes(c))||(cands[0]&&cands[0].line===l)));
   const pAmt=pl.reduce((s,l)=>s+l.amount,0);out.after={total:A.reduce((s,l)=>s+l.amount,0),pkgLines:pl,pkgAmt:pAmt};
-  roomUse.ward=0;roomUse.icu=0;
+  roomUse.ward=0;roomUse.icu=0;roomUse.pool=0;
   for(const l of A){if(pl.includes(l)){out.arows.push({l,k:'pkg',what:'Package charge',why:''});continue;}let [k,what,why]=classify(l);if(k==='split') k='beyond';out.arows.push({l,k,what,why});}
   if(A.some(l=>l.excluded)&&B.length){const g=new Map();const key=l=>(l.code||norm(l.desc).slice(0,20));
     B.forEach(l=>{const k=key(l);const r=g.get(k)||{code:l.code,desc:l.desc,section:l.section,bq:0,ba:0,aq:0,aa:0,cls:null};r.bq+=l.qty;r.ba+=l.amount;g.set(k,r);});
@@ -1040,7 +1044,7 @@ function cashAudit(before,after,PK,sel){
     if(!pc&&!ec&&hd2) C('Check','Concession',`Concession ₹${hd2.toLocaleString('en-IN')} — check the approval`,hd2);}
   if(out.undated&&out.frac<1) C('Check','Bill has no dates',`The open bill has no line dates, so ward medicines (₹${(out.pharmBey||0).toLocaleString('en-IN',{maximumFractionDigits:2})}) and main-consultant visits (₹${(out.consBey||0).toLocaleString('en-IN',{maximumFractionDigits:2})}) and daily services (₹${(out.svcBey||0).toLocaleString('en-IN',{maximumFractionDigits:2})}) estimated by days (${los} of ${out.stay} days inside the package). Use the day-wise bill for an exact split.`,null);
   if(out.rec){const nb=out.rec.filter(r=>r.flag==='Not in the open bill'),ab=out.rec.filter(r=>r.flag==='Package bill above the open bill'),ch=out.rec.filter(r=>r.flag==='Chargeable item absorbed in the package');
-    C('Info','Hospital split (open bill vs package-bill excludes)',`Open bill ₹${out.before.total.toLocaleString('en-IN',{maximumFractionDigits:2})}; excluded items in the package bill ₹${out.rec.reduce((s,r)=>s+r.aa,0).toLocaleString('en-IN',{maximumFractionDigits:2})}; charges taken into the ₹${out.amount.toLocaleString('en-IN')} package ₹${out.recInc.toLocaleString('en-IN',{maximumFractionDigits:2})}`,out.recInc);
+    C('Info','Hospital split (open bill vs package-bill excludes)',`Open bill ₹${out.before.total.toLocaleString('en-IN',{maximumFractionDigits:2})}; excluded items in the package bill ₹${out.rec.reduce((s,r)=>s+r.aa,0).toLocaleString('en-IN',{maximumFractionDigits:2})}; charges taken into the ₹${(out.after&&out.after.pkgAmt||out.amount).toLocaleString('en-IN')} package ₹${out.recInc.toLocaleString('en-IN',{maximumFractionDigits:2})}`,out.recInc);
     if(nb.length) C('Check','In the package bill but not in the open bill',nb.map(r=>`${r.code} ${r.desc} ₹${r.aa.toLocaleString('en-IN')}`).join('; '),nb.reduce((s,r)=>s+r.aa,0));
     if(ab.length) C('Check','Package bill above the open bill',ab.map(r=>`${r.code} ${r.desc}: open ₹${r.ba.toLocaleString('en-IN')} → package bill ₹${r.aa.toLocaleString('en-IN')}`).join('; '),ab.reduce((s,r)=>s+r.aa-r.ba,0));
     if(ch.length) C('Check','Chargeable items taken into the package',ch.slice(0,12).map(r=>`${r.code} ${r.desc} ₹${r.inc.toLocaleString('en-IN')}`).join('; ')+(ch.length>12?'…':''),ch.reduce((s,r)=>s+r.inc,0));}
@@ -1058,7 +1062,7 @@ function cashAudit(before,after,PK,sel){
     if(B.length){const key=l=>norm(l.desc).slice(0,24)+'|'+l.date;const have=new Set(A.map(key));const haveD=new Set(A.map(l=>norm(l.desc).slice(0,24)));
       const miss=out.rows.filter(r=>(r.k==='extra'||r.k==='beyond')&&r.l.amount>0&&!have.has(key(r.l))&&!haveD.has(norm(r.l.desc).slice(0,24)));const mAmt=miss.reduce((s,r)=>s+r.l.amount,0);
       if(mAmt>0.5&&!out.rec) C('Check','Chargeable items not in the package bill',`${miss.length} line(s) ₹${mAmt.toLocaleString('en-IN',{maximumFractionDigits:2})} outside the package are in the open bill but not in the package bill: ${miss.slice(0,6).map(r=>r.l.desc).join(', ')}${miss.length>6?'…':''}`,mAmt);
-      const diff=out.after.total-out.expected;C(Math.abs(diff)<1?'OK':'Check','Package bill vs expected',`Package bill ₹${out.after.total.toLocaleString('en-IN',{maximumFractionDigits:2})} vs expected ₹${out.expected.toLocaleString('en-IN',{maximumFractionDigits:2})}${Math.abs(diff)<1?'':diff>0?' — patient billed ₹'+diff.toLocaleString('en-IN',{maximumFractionDigits:2})+' more':' — ₹'+(-diff).toLocaleString('en-IN',{maximumFractionDigits:2})+' less than expected (revenue leakage?)'}`,diff);}
+      const diff=out.after.total-out.expected;const rd=(out.after.pkgAmt||0)-(out.amount||0);C(Math.abs(diff)<1?'OK':'Check','Package bill vs expected',`Package bill ₹${out.after.total.toLocaleString('en-IN',{maximumFractionDigits:2})} vs expected ₹${out.expected.toLocaleString('en-IN',{maximumFractionDigits:2})}${Math.abs(rd)>=1&&out.after.pkgAmt?` (of which package rate difference ₹${rd.toLocaleString('en-IN')}; rest ₹${(diff-rd).toLocaleString('en-IN',{maximumFractionDigits:2})})`:''}${Math.abs(diff)<1?'':diff>0?' — patient billed ₹'+diff.toLocaleString('en-IN',{maximumFractionDigits:2})+' more':' — ₹'+(-diff).toLocaleString('en-IN',{maximumFractionDigits:2})+' less than expected (revenue leakage?)'}`,diff);}
   }
   return out;
 }
