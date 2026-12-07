@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796614840";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796615211";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -876,6 +876,10 @@ function docketAudit(pages,after,before,res,opt){
   out.reportPages=repPages.map(p=>p.n);
   const matcher=d=>{const D=String(d).toUpperCase();const syn=SYN.filter(([b])=>b.test(D)).map(([,r])=>r);
     const k=key(d);const par=((D.match(/\(([^)]*)\)/)||[])[1]||'').split(/[^A-Z0-9]+/).filter(x=>x.length>=3).slice(0,2);
+    const IMG=/\bCT\b|\bMRI\b|\bUSG\b|ULTRASO|X-?RAY|DOPPLER|\bHRCT\b|\bCECT\b|\bNCCT\b|ANGIO/;
+    if(IMG.test(D)){const body=D.replace(/\(.*?\)/g,' ').split(/[^A-Z]+/).filter(w=>w.length>=4&&!/^(SCAN|PLAIN|CONTRAST|VIEW|BEDSIDE|PORTABLE|WITH|WITHOUT|STUDY|SINGLE|DOUBLE|REPORT|FILM|DIGITAL|ANGIO|ANGIOGRAPHY|DOPPLER|ULTRASOUND|ULTRASONOGRAPHY|IMAGING|SCREENING|GUIDED)$/.test(w));
+      const alias={CHEST:/CHEST|THORAX|LUNG/,ABDOMEN:/ABDOM|ABD\b|PELVI/,BRAIN:/BRAIN|HEAD|CRANI/,PELVIS:/PELVI/,SPINE:/SPINE|LUMBAR|CERVICAL|DORSAL/,KNEE:/KNEE/,NECK:/NECK/,KUB:/KUB|KIDNEY|RENAL/};
+      return T=>syn.some(r=>r.test(T))&&(!body.length||body.some(w=>(alias[w]||new RegExp(w)).test(T)));}
     return T=>syn.some(r=>r.test(T))||(k.length&&k.every(w=>T.includes(w)))||(par.length&&par.every(w=>T.includes(w)));};
   const TG=new Map();A.filter(isTest).forEach(l=>{const g=TG.get(l.desc)||{desc:l.desc,code:l.code,lines:[]};g.lines.push(l);TG.set(l.desc,g);});
   out.tests=[];const noRep=[];
