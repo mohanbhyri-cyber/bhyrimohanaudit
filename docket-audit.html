@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796662160";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796662403";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -929,14 +929,14 @@ function cashAudit(before,after,PK,sel){
   const cands=cashFind(PK,A.concat(B));out.cands=cands.slice(0,8);
   let pkg=sel.id?PK.find(p=>p.id===sel.id):(cands[0]&&cands[0].p);out.pkg=pkg||null;out.pkgWhy=sel.id?'chosen by you':(cands[0]?cands[0].why:'');
   let pk2=pkg;
-  if(!pk2&&!sel.id){const pl0=A.find(l=>/Package/i.test(l.section)&&l.amount>0&&!l.isPharm);
+  if(false&&!pk2&&!sel.id){const pl0=A.find(l=>/Package/i.test(l.section)&&l.amount>0&&!l.isPharm);
     if(pl0){const occ0=cashCat(B.length?B:A)||'GENERAL';const d=pl0.pkgFrom&&pl0.pkgTo?Math.round((new Date(pl0.pkgTo)-new Date(pl0.pkgFrom))/864e5)+1:1;
       pk2={id:'BILL:'+(pl0.code||'PKG'),codes:pl0.code?[pl0.code]:[],dept:'(not in the rate card)',name:pl0.desc,rates:{[occ0]:pl0.amount},ward:d,icu:0,daycare:d<=1,pharm:null,inv:'',surgeon:{},anaes:{},inc:[],exc:[],src:'package bill',fromBill:true,note:'This package code is not in the uploaded rate card — the package bill amount and dates are used. Add the package rate card for a full check.'};
       out.pkgWhy='package bill (code '+(pl0.code||'—')+' not in the rate card)';}}
   const pkg0=pkg;pkg=pk2;out.pkg=pkg||null;
   if(!pkg){const tb=B.reduce((s,l)=>s+l.amount,0),ta=A.reduce((s,l)=>s+l.amount,0);out.before={total:tb,inc:0,extra:0,beyond:0,pharm:0,pharmLimit:null,pharmExcess:0,otherRet:0,byKind:{}};out.after={total:ta,pkgLines:[],pkgAmt:0};out.expected=null;
     const pls=A.filter(l=>/Package/i.test(l.section)).map(l=>(l.code||'')+' '+l.desc).join('; ');
-    out.checks.push({status:'Check',what:'Package not found',detail:(pls?'Package bill shows: '+pls+'. ':'')+'No matching package in the rate card — type the package code or name above.',amt:null});return out;}
+    out.checks.push({status:'Check',what:'Package not found',detail:(pls?'Package bill shows: '+pls+'. ':'')+'This package is not in your package list. Download the list to Excel, add the package (code, name, rates, days, medicine limit, includes / excludes), and upload it in box 1 — or type a package from the list above.',amt:null});return out;}
   const src=B.length?B:A;const hw=String(((before||after||{}).head||{}).ward||((after||{}).head||{}).ward||'').toUpperCase();
   const occW=/DAY ?CARE/.test(hw)?'DAYCARE':/SUITE/.test(hw)?'SUITE':/DELUX/.test(hw)?'DELUXE':/TWIN|SHARING|SEMI/.test(hw)?'TWIN':/SINGLE|PRIVATE/.test(hw)?'SINGLE':/GENERAL/.test(hw)?'GENERAL':'';
   const occ=occW||cashCat(src)||cashCat(A);const keys=Object.keys(pkg.rates);
