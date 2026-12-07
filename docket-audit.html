@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796615474";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796615592";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -1203,12 +1203,20 @@ function pPouch(){
 function pTests(){
   const T=S.res.dk.tests||[];const c={};T.forEach(t=>c[t.status]=(c[t.status]||0)+1);
   const pill=st=>`<span class="pill ${st==='Report found'?'p-grn':st==='Report pending'?'p-red':'p-amb'}">${esc(st)}</span>`;
-  $('pane').innerHTML=`<div class="note">Both ways: every billed test checked against the report pages in the docket, and every report in the docket checked against the bill: is there a report, and does its date match each billed date (±1 day for samples sent late)?
+  const nb=T.reduce((a,t)=>a+t.qty,0),nr=T.reduce((a,t)=>a+Math.min(t.reports,t.qty),0),nrAll=T.reduce((a,t)=>a+t.reports,0),short=T.filter(t=>t.reports<t.qty);
+  const simple=`<div class="kpis" style="margin:4px 0 12px"><div class="kpi"><div class="l">Tests billed</div><div class="v">${nb}</div><div class="muted">${T.length} test types</div></div>
+   <div class="kpi ${nr<nb?'red':'grn'}"><div class="l">Test reports raised</div><div class="v">${nr}</div><div class="muted">against billed tests</div></div>
+   <div class="kpi ${nb-nr?'red':'grn'}"><div class="l">Billed without report</div><div class="v">${nb-nr}</div><div class="muted">${inr(short.reduce((a,t)=>a+(t.qty-Math.min(t.reports,t.qty))*(t.amount/t.qty),0))} at risk</div></div></div>
+  <table><tr><th>#</th><th>Test</th><th class="n">No. billed</th><th class="n">No. of reports</th><th class="n">Difference</th></tr>
+  ${T.slice().sort((a,b)=>(b.qty-Math.min(b.reports,b.qty))-(a.qty-Math.min(a.reports,a.qty))).map((t,i)=>{const r=Math.min(t.reports,t.qty),d=r-t.qty;return `<tr><td>${i+1}</td><td>${esc(t.test)}</td><td class="n">${t.qty}</td><td class="n">${r}</td><td class="n"><b style="color:${d<0?'var(--red)':'var(--grn)'}">${d<0?d:'✓'}</b></td></tr>`;}).join('')}
+  <tr><td></td><td><b>Total</b></td><td class="n"><b>${nb}</b></td><td class="n"><b>${nr}</b></td><td class="n"><b>${nr-nb<0?nr-nb:'✓'}</b></td></tr></table>
+  <p class="muted">Panel tests (RFT, LFT, CBC, electrolytes…) count as reported when their panel report is in the docket. Difference: minus = billed more times than reports found; ✓ = every billed test has its report.</p>`;
+  $('pane').innerHTML=simple+`<details style="margin-top:16px"><summary><b>Detailed check</b> — report pages, dates, reports without a bill</summary><div class="note">Both ways: every billed test checked against the report pages in the docket, and every report in the docket checked against the bill: is there a report, and does its date match each billed date (±1 day for samples sent late)?
    <b>${c['Report found']||0}</b> found · <b>${c['Report pending']||0}</b> pending · <b>${c['Partial']||0}</b> partial · <b>${c['Date mismatch']||0}</b> date mismatch.</div>
   ${T.length?`<table><tr><th>#</th><th>Billed test</th><th>Code</th><th>Billed date(s)</th><th class="n">Qty</th><th class="n">Amount</th><th class="n">Reports / billed</th><th>Report page(s)</th><th>Report date(s)</th><th>Status</th><th>Pending date(s)</th><th class="n">At risk</th></tr>
   ${T.slice().sort((a,b)=>(a.status==='Report found')-(b.status==='Report found')||b.pendingAmt-a.pendingAmt).map((t,i)=>`<tr><td>${i+1}</td><td>${esc(t.test)}</td><td>${esc(t.code)}</td><td>${t.billedDates.map(fmtD).join(', ')}</td><td class="n">${t.qty}</td><td class="n">${inr(t.amount)}</td><td class="n"><b style="color:${t.reports>=t.qty?'var(--grn)':'var(--red)'}">${t.reports} / ${t.qty}</b></td><td>${t.pages.join(', ')||'—'}</td><td>${t.reportDates.map(fmtD).join(', ')||(t.pages.length?'no date on report':'—')}</td><td>${pill(t.status)}</td><td>${t.pendingDates.map(fmtD).join(', ')}</td><td class="n">${t.pendingAmt?inr(t.pendingAmt):''}</td></tr>`).join('')}</table>`:'<p class="muted">No tests found in the bill.</p>'}
   <h3 style="font-size:15px;margin:20px 0 6px">Reports in the docket → billed test</h3>
-  ${(S.res.dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Report date(s)</th><th>Billed?</th></tr>${S.res.dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.dates.map(fmtD).join(', ')||'—'}</td><td>${r.billed?'<span class="pill p-grn">Billed</span>':r.billed===null?'<span class="muted">upload the bill to compare</span>':'<span class="pill p-amb">Not billed — check missed billing / outside lab</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified in the docket.</p>'}`;
+  ${(S.res.dk.reports||[]).length?`<table><tr><th>Report found</th><th>Page(s)</th><th>Report date(s)</th><th>Billed?</th></tr>${S.res.dk.reports.slice().sort((a,b)=>a.billed-b.billed).map(r=>`<tr><td>${esc(r.test)}</td><td>${r.pages.join(', ')}</td><td>${r.dates.map(fmtD).join(', ')||'—'}</td><td>${r.billed?'<span class="pill p-grn">Billed</span>':r.billed===null?'<span class="muted">upload the bill to compare</span>':'<span class="pill p-amb">Not billed — check missed billing / outside lab</span>'}</td></tr>`).join('')}</table>`:'<p class="muted">No report pages identified in the docket.</p>'}</details>`;
 }
 function pCross(){
   const {dk,bill}=S.res;
