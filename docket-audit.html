@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796616387";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796616437";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — Docket Audit</title>
@@ -162,7 +162,7 @@ function parseOcrBill(lines){
     let toks=desc.split(' ').filter(Boolean);let code='';
     if(toks.length>1&&(/^[A-Za-z0-9|.+\-]{3,}$/.test(toks[0])&&/[0-9]/.test(toks[0])&&/[A-Za-z]/.test(toks[0])||/^1[8B]\d{3}/.test(toks[0])||/^(LB|CC|DM|RI|CI|GP|NRP)[0-9OIL]{3}/i.test(toks[0]))) code=ocrCode(toks.shift());
     else if(toks.length>2&&/^[A-Za-z]{2,4}$/.test(toks[0])&&/^[0-9OIl|]{2,4}[A-Z]?$/.test(toks[1])) code=ocrCode(toks.shift()+toks.shift());
-    const d2=toks.join(' ').replace(/(\s+[\dOo]{1,2})+\s*$/,'').replace(/\s+[A-Za-z]{1,2}\s*$/,'').replace(/\s+[OoIl]{2}\s*$/,'').trim();
+    const d2=toks.join(' ').replace(/ULTRASOUN[O0]/gi,'ULTRASOUND').replace(/THYRO[T1I]D/gi,'THYROID').replace(/PART[T1I]AL/gi,'PARTIAL').replace(/NEBUL[T1I]Z/gi,'NEBULIZ').replace(/\bN EBUL/gi,'NEBUL').replace(/(\s+[\dOo]{1,2})+\s*$/,'').replace(/\s+[A-Za-z]{1,2}\s*$/,'').replace(/\s+[OoIl]{2}\s*$/,'').trim();
     if(!(m.qty>0)||!Number.isInteger(m.qty)){const q=m.rate?Math.round(Math.abs(m.amount)/m.rate):1;m={...m,qty:q>=1&&Math.abs(q*m.rate-Math.abs(m.amount))<1?q:1};if(m.qty===1) m.rate=Math.abs(m.amount);}
     const sec=section||'';const isReturn=/Return/i.test(sec)||m.amount<0;
     items.push({idx:items.length,date:r.date,section:sec,sub:'',ref:'',code,desc:d2.toUpperCase(),qty:Math.abs(m.qty)*(isReturn?-1:1),rate:m.rate,amount:isReturn?-Math.abs(m.amount):m.amount,isReturn,isPharm:/Pharmacy/i.test(sec),isConsult:/Consult/i.test(sec)||/^DM\d/.test(code),raw:r.L,ocr:true,ocrFixed:!!m.fixed});
