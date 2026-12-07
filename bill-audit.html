@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796617641";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796618969";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -85,6 +85,12 @@ pre.raw{max-height:340px;overflow:auto;background:#f6f8fa;padding:10px;font-size
  <label class="ins">Final approval ₹<input type="number" id="i-appr" style="width:110px" placeholder="pre-auth"></label>
  <label class="ins">Agreed package ₹<input type="number" id="i-pkg" style="width:110px" placeholder="PPN / package"></label>
  <label class="ins">Package days<input type="number" id="i-pkgd" style="width:70px" value="1"></label>
+ <label class="ins">Policy cover since<input type="date" id="i-pstart" title="First inception / continuous cover start date"></label>
+ <label class="ins">Policy ends<input type="date" id="i-pend"></label>
+ <label class="ins">Waiting period (months)<input type="number" id="i-wait" style="width:70px" value="24" title="Specific-ailment waiting period"></label>
+ <label class="ins">Cataract limit ₹/eye<input type="number" id="i-cat" style="width:100px" placeholder="optional"></label>
+ <label class="ins">Ambulance limit ₹<input type="number" id="i-amb" style="width:90px" placeholder="optional"></label>
+ <label class="ins" style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="i-acc"> Accident case</label>
  <label class="ins" style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="i-prop" checked> Proportionate deduction</label>
  <label class="ins" style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="i-addon"> Policy covers List I items (add-on)</label>
  <button id="run" disabled>Run audit</button>
@@ -568,7 +574,7 @@ function runAudit(RATES,before,after,opt){
   }
   // ---- package-period rules (all specialities) ----
   const grp={};
-  for(const p of packages){
+  for(const p of INS?[]:packages){
     const sp=p.spec||{};const pdesc=((p.base&&p.base.desc)||'')+' '+p.desc;
     const incCost=(pdesc.match(/including (?:the )?cost of ([A-Za-z ,\/]+)/i)||[])[1]||'';
     for(const l of A){
@@ -639,6 +645,20 @@ function runAudit(RATES,before,after,opt){
     const hd=after.head||{};const a0=toMin(hd.doaT),a1=toMin(hd.dodT);
     if(a0!=null&&a1!=null&&a1>a0){const hrs=(a1-a0)/60;if(hrs<24&&!pl.length&&A.length){const P0={idx:-3,date:'',desc:'Hospital stay',code:'',qty:0,rate:0,amount:0,section:'Policy',sub:''};findings.push({id:++fid,line:P0,sev:'Review',rule:'Stay under 24 hours',msg:`Stay of ${hrs.toFixed(1)} hours with no procedure billed — IRDAI needs 24 hours of hospitalisation unless it is a listed day-care procedure`,deduct:0,apply:false});}}
     const txt=A.filter(l=>!l.isPharm||l.isProc).map(l=>l.desc).join(' | ')+' | '+(hd.procedure||'');
+    const P0={idx:-3,date:'',desc:'Whole claim',code:'',qty:0,rate:0,amount:0,section:'Policy',sub:''};
+    const claimAmt=A.reduce((s,l)=>s+l.amount,0);const pDOA=normDate(hd.doa||'')||days[0]||'';
+    const mOld=opt.insPStart&&pDOA?(new Date(pDOA)-new Date(opt.insPStart))/864e5/30.44:null;
+    if(pDOA&&((opt.insPStart&&pDOA<opt.insPStart)||(opt.insPEnd&&pDOA>opt.insPEnd))) findings.push({id:++fid,line:P0,sev:'Disallow',rule:'Admission outside policy period',msg:`Admitted ${pDOA}; policy cover ${opt.insPStart||'?'} to ${opt.insPEnd||'?'} — the claim is not payable under this policy`,deduct:Math.round(claimAmt*100)/100,apply:false,group:A.filter(l=>l.amount>0)});
+    else if(mOld!=null&&mOld<1&&!opt.insAcc) findings.push({id:++fid,line:P0,sev:'Review',rule:'Initial 30-day waiting period',msg:`Admitted ${Math.round(mOld*30.44)} day(s) after the policy started (${opt.insPStart}) — only accident claims are payable in the first 30 days. Tick "Accident case" if it is one.`,deduct:Math.round(claimAmt*100)/100,apply:false,group:A.filter(l=>l.amount>0)});
+    // agreed (PPN) package: all-inclusive for the package days
+    if(opt.insPkg>0&&pl.length){const s0=pl[0].date,e0=addDays(s0,Math.max(1,+opt.insPkgDays||1)-1);const inc=A.filter(l=>!l.isProc&&!l.isReturn&&l.amount>0&&l.date>=s0&&l.date<=e0&&!IMPLANT_RE.test(l.desc));const amt=inc.reduce((s,l)=>s+l.amount,0);
+      if(amt>0.5) findings.push({id:++fid,line:inc[0],sev:'Review',rule:'Inside agreed package',msg:`Agreed package ₹${(+opt.insPkg).toLocaleString('en-IN')} covers ${opt.insPkgDays||1} day(s) from ${s0} to ${e0}; ${inc.length} line(s) worth ₹${amt.toFixed(2)} billed separately in that window (room, visits, medicines, tests). Deduct unless the package list excludes them.`,deduct:Math.round(amt*100)/100,apply:false,group:inc});}
+    // ambulance limit
+    if(opt.insAmb>0){const am=A.filter(l=>!l.isReturn&&!l.isPharm&&/AMBULANCE/i.test(l.desc));const t=am.reduce((s,l)=>s+l.amount,0);if(t>opt.insAmb+0.5) add(am[0],'Disallow','Ambulance above limit',`Ambulance ₹${t.toFixed(2)}; policy limit ₹${opt.insAmb}`,t-opt.insAmb);}
+    // cataract per-eye limit → claim sub-limit (applied after deductions, like the disease sub-limit)
+    opt.insSubAuto=0;
+    if(opt.insCat>0&&/CATARACT|PHACO|\bSICS\b/i.test(txt)){const cl=A.filter(l=>l.isProc&&/CATARACT|PHACO|\bSICS\b|\bIOL\b/i.test(l.desc));const eyes=Math.max(1,Math.min(2,cl.reduce((s,l)=>s+Math.max(1,l.qty),0)||1));opt.insSubAuto=opt.insCat*eyes;
+      findings.push({id:++fid,line:cl[0]||P0,sev:'Review',rule:'Cataract sub-limit',msg:`Cataract limit ₹${opt.insCat.toLocaleString('en-IN')} per eye × ${eyes} eye(s) = ₹${opt.insSubAuto.toLocaleString('en-IN')} — applied in the insurer total (Summary) after the line deductions`,deduct:0,apply:false});}
     const POL=[
      ['Possible policy exclusion','Cosmetic / aesthetic treatment',/COSMETIC|AESTHETIC|LIPOSUCTION|HAIR TRANSPLANT|BREAST AUGMENT|ABDOMINOPLASTY/i],
      ['Possible policy exclusion','Infertility / assisted reproduction',/\bIVF\b|INFERTILITY|\bICSI\b|\bIUI\b|STERILITY/i],
@@ -664,6 +684,7 @@ function runAudit(RATES,before,after,opt){
      ['Modern treatment (sub-limit)','Uterine artery embolisation',/UTERINE ARTERY EMBOLI/i],
      ['Modern treatment (sub-limit)','Oral chemotherapy',/ORAL CHEMO/i]];
     for(const [rule,item,re] of POL){ if(!re.test(txt)) continue; const l=A.find(x=>re.test(x.desc))||{idx:-3,date:'',desc:hd.procedure||'Procedure',code:'',qty:0,rate:0,amount:0,section:'Policy',sub:''};
+      if(rule==='Waiting-period ailment'&&mOld!=null&&mOld<(opt.insWait||24)&&!opt.insAcc){findings.push({id:++fid,line:l,sev:'Disallow',rule:'Within waiting period',msg:`${item}: policy cover is only ${mOld.toFixed(1)} months old at admission; waiting period ${opt.insWait||24} months — not payable unless the cover was ported / continuous (check previous policies)`,deduct:Math.round(claimAmt*100)/100,apply:false,group:A.filter(x=>x.amount>0)});continue;}
       findings.push({id:++fid,line:l,sev:'Review',rule,msg:`${item} — ${rule==='Possible policy exclusion'?'check the policy exclusions before submitting':rule==='Waiting-period ailment'?'check the policy start date, waiting period and any sub-limit':'check the policy sub-limit for this modern treatment (IRDAI list)'}`,deduct:0,apply:false}); }
     // room and ICU on the same day
     for(const d of days){const rl=A.filter(l=>l.date===d&&!l.isReturn&&isRoomLine(l));if(rl.some(l=>isICUdesc(l.desc))&&rl.some(l=>!isICUdesc(l.desc))){const room=rl.filter(l=>!isICUdesc(l.desc)).sort((a,b)=>a.amount-b.amount)[0];add(room,'Review','Room and ICU same day',`Ward room and ICU both charged on ${d}; insurers pay one accommodation per day`,room.amount);}}
@@ -861,7 +882,7 @@ function pkgStatement(R,T){
   return {start,end,rows:out,pk,billed:out.reduce((s,r)=>s+r.billed,0),ded:out.reduce((s,r)=>s+r.ded,0),elig:out.reduce((s,r)=>s+r.elig,0)};
 }
 function insTotals(T,opt){
-  const adm=T.audited;const sub=+opt.insSub>0?Math.min(adm,+opt.insSub):adm;
+  const lim=[+opt.insSub,+opt.insSubAuto].filter(x=>x>0);const adm=T.audited;const sub=lim.length?Math.min(adm,...lim):adm;
   const ded=Math.min(sub,+opt.insDed||0);const afterDed=sub-ded;
   const cp=afterDed*(+opt.insCopay||0)/100;let ins=afterDed-cp;const caps=[];
   const si=+opt.insBal||+opt.insSI||0;if(si&&ins>si){caps.push(['Above sum insured / balance',ins-si]);ins=si;}
@@ -1119,6 +1140,17 @@ function docketAudit(pages,after,before,res,opt){
     const aDx=(ap.match(/(?:PROVISIONAL |FINAL )?DIAGNOSIS\s*:?\s*([^\n]{3,120})/)||[])[1];
     if(aDx&&out.diagnosis!==undefined){const w=x=>new Set(String(x).toUpperCase().split(/[^A-Z]+/).filter(t=>t.length>3));const A1=w(aDx),D1=w(out.diagnosis||(sumText.match(/DIAGNOSIS\s*:?\s*([^\n]{3,120})/i)||[])[1]||'');
       const sh=[...A1].filter(t=>D1.has(t));Q('Diagnosis: approval vs discharge summary',!D1.size||sh.length>0,`approval "${aDx.trim().slice(0,60)}" · summary "${[...D1].join(' ').slice(0,60)}"`,'diagnosis differs from approval');}
+    const DT='(\\d{1,2}[-\\/. ][A-Z0-9]{2,9}[-\\/. ,]+\\d{2,4})';
+    const iss=(ap.match(new RegExp('(?:DATE OF (?:ISSUE|APPROVAL|AUTHORI[SZ]ATION)|APPROVAL DATE|AUTHORI[SZ]ATION DATE|ISSUED ON|INITIAL APPROVAL (?:DATE|ON))[^\\d]{0,25}'+DT))||[])[1];
+    if(iss&&billDOA){const g=Math.round((new Date(normDate(iss))-new Date(billDOA))/864e5);if(!isNaN(g)) Q('Pre-authorisation taken in time',g<=1,`approval dated ${normDate(iss)}, admitted ${billDOA}${g>1?` — ${g} days later; emergency admissions need intimation within 24 hours`:''}`,'late intimation / pre-auth');}
+    const pp=ap.match(new RegExp('POLICY (?:PERIOD|VALIDITY|START)[^\\d]{0,30}'+DT+'[^\\d]{1,20}'+DT));
+    if(pp&&billDOA){const s=normDate(pp[1]),e=normDate(pp[2]);if(s&&e) Q('Admission within the policy period (approval letter)',billDOA>=s&&billDOA<=e,`policy ${s} to ${e}, admitted ${billDOA}`,'admission outside policy period');}
+    const rc=(ap.match(/ROOM (?:CATEGORY|TYPE|ELIGIBILITY)\s*:?\s*([A-Z][A-Z \-]{2,30})/)||[])[1];
+    if(rc){const K=t=>(String(t).toUpperCase().match(/GENERAL|SEMI|SHARING|TWIN|PRIVATE|SINGLE|DELUXE|SUITE|ICU|ECONOMY/g)||[]).map(x=>x==='TWIN'||x==='SHARING'?'SEMI':x);
+      const billed=[...new Set(A.filter(l=>/Ward|Room|Bed/i.test(l.section)&&!/ICU|CCU|HDU/i.test(l.desc)).flatMap(l=>K(l.desc)))];const appr=K(rc);
+      if(billed.length&&appr.length) Q('Room category: approval vs bill',(()=>{const R={ECONOMY:0,GENERAL:0,SEMI:1,PRIVATE:2,SINGLE:2,DELUXE:3,SUITE:4};const mx=a=>Math.max(...a.filter(x=>x in R).map(x=>R[x]),-1);return mx(billed)<=mx(appr);})(),`approved "${rc.trim()}" · billed ${billed.join(', ')}`,'room upgraded above approval — proportionate deduction risk');}
+    const ad=(ap.match(/(?:LENGTH OF STAY|NO\.? OF DAYS|DAYS APPROVED|EXPECTED (?:LENGTH OF )?STAY|LOS)\s*(?:\(DAYS\))?\s*:?\s*(\d{1,2})\b/)||[])[1];
+    if(ad&&billDOA&&billDOD){const st=Math.round((new Date(billDOD)-new Date(billDOA))/864e5)+1;Q('Stay within approved days',st<=+ad,`approved ${ad} day(s), stayed ${st}`,'extension of stay needs enhancement approval');}
     Q('Patient / insured signature or declaration',/PATIENT'?S? SIGN|SIGNATURE OF (THE )?(PATIENT|INSURED|ATTENDANT)|ATTENDANT'?S? SIGN|DECLARATION BY (THE )?(PATIENT|INSURED)|I HEREBY/.test(ALL),'no patient / attendant signature or declaration line found','patient signature / declaration');
   }
   if(expired) Q('Death certificate in docket',/DEATH CERTIFICATE|CERTIFICATE OF DEATH|MCCD|CAUSE OF DEATH/.test(ALL),'death case — death certificate / MCCD needed','death certificate');
@@ -1317,7 +1349,7 @@ async function load(k,file){
   $('msg').textContent=S.after?(S.before?'':'No before-conversion bill: comparison tabs will be empty'):'Upload the after-conversion bill to run';
   if(S.res) run();
 }
-['o-scheme','o-tier','o-col','o-ward','o-max','o-strict','i-name','i-si','i-bal','i-room','i-roompct','i-icu','i-icupct','i-copay','i-ded','i-sub','i-appr','i-pkg','i-pkgd','i-prop','i-addon'].forEach(id=>$(id).onchange=()=>{if(S.res) run();});
+['o-scheme','o-tier','o-col','o-ward','o-max','o-strict','i-name','i-si','i-bal','i-room','i-roompct','i-icu','i-icupct','i-copay','i-ded','i-sub','i-appr','i-pkg','i-pkgd','i-prop','i-addon','i-pstart','i-pend','i-wait','i-cat','i-amb','i-acc'].forEach(id=>$(id).onchange=()=>{if(S.res) run();});
 let MODE='cghs';try{MODE=localStorage.getItem('audit_mode')||'cghs'}catch(e){}
 const LABELS={cghs:{title:'CGHS Corporate Bill Audit',sub:'Upload the hospital bill before and after CGHS conversion → rate check, package rules, consultation visits per day, non-payable items, docket and checklist',mou:'CGHS rate list / MOU (PDF)',smou:'Built-in: CGHS rates O.M. 03.10.2025 (w.e.f. 13.10.2025), Tier I/II/III — upload only to replace',before:'Before-conversion bill (PDF)',sbefore:'Hospital IP approximate / final bill at hospital tariff',after:'After-conversion bill (PDF)',safter:'IP detailed corporate bill with CGHS codes'},
  ins:{title:'Insurance / TPA Bill Audit',sub:'Upload the bill sent to the insurer → IRDAI non-payable lists, room-rent & ICU limits, proportionate deduction, co-pay, approval, consultation visits per day, docket and checklist',mou:'Agreed tariff / PPN rate list (PDF)',smou:'Optional — insurer or TPA tariff with item codes and rates',before:'Hospital final bill (PDF)',sbefore:'Optional — the hospital\'s own final bill, to compare with the bill sent to the insurer',after:'Bill to insurer / TPA (PDF)',safter:'Required — the detailed IP bill submitted for the claim'}};
@@ -1330,7 +1362,7 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m)
 setMode(MODE);
 $('run').onclick=()=>{S.procOrder={};S.procCode={};run();};
 
-function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,implantGST:IMPL.gst,implantCeil:IMPL.c,drugCeil:DRUGS,drugGST:IMPL.drugGST,corpDES:IMPL.corpDES!=null&&IMPL.corpDES!==''?IMPL.corpDES:23450,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
+function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insPStart:$('i-pstart').value,insPEnd:$('i-pend').value,insWait:$('i-wait').value===''?24:+$('i-wait').value,insCat:v('i-cat'),insAmb:v('i-amb'),insAcc:$('i-acc').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,implantGST:IMPL.gst,implantCeil:IMPL.c,drugCeil:DRUGS,drugGST:IMPL.drugGST,corpDES:IMPL.corpDES!=null&&IMPL.corpDES!==''?IMPL.corpDES:23450,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
 function run(){
   // fresh copies so per-run annotations reset
   const clone=b=>b?{head:b.head,items:b.items.map(l=>Object.assign({},l,{cghs:undefined,suggest:undefined,base:undefined,isProc:undefined,order:undefined,pkgDays:undefined}))}:null;
