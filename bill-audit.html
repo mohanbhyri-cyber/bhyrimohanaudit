@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796614243";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796614552";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -859,8 +859,17 @@ function docketAudit(pages,after,before,res,opt){
     [/\bPT\b|\bINR\b|PROTHROMBIN/,/\bPT\b|INR|PROTHROMBIN/],[/APTT|\bPTT\b/,/APTT|PTT/],[/\bABG\b|BLOOD GAS/,/ABG|BLOOD GAS|\bPH\b/],[/\bCRP\b|C.?REACTIVE/,/CRP|REACTIVE PROTEIN/],[/CULTURE/,/CULTURE|ORGANISM|SENSITIVITY/],[/URINE/,/URINE/],
     [/GROUPING|BLOOD GROUP|CROSS ?MATCH/,/GROUP|RH ?TYPE|CROSS ?MATCH|COMPATIB/],[/\bECG\b|ELECTROCARDIO/,/ECG|ELECTROCARDIO|RHYTHM|\bQTC?\b/],[/ECHO/,/ECHO|EJECTION|\bLVEF\b|\bEF\b/],[/X-?RAY|\bXR\b/,/X-?RAY|RADIOGRAPH|\bVIEW\b/],[/\bCT\b|COMPUTED TOMO/,/\bCT\b|COMPUTED TOMO/],[/\bMRI\b|MAGNETIC/,/MRI|MAGNETIC/],[/\bUSG\b|ULTRASO/,/USG|ULTRASO|SONOGRAPH/],[/DOPPLER/,/DOPPLER/],
     [/LIPID/,/LIPID|CHOLESTEROL|TRIGLYCERIDE/],[/THYROID|\bTFT\b|\bTSH\b/,/THYROID|TFT|TSH|\bT3\b|\bT4\b/],[/HBA1C|GLYCO/,/HBA1C|GLYCO/],[/CALCIUM/,/CALCIUM/],[/MAGNESIUM/,/MAGNESIUM/],[/PHOSPH/,/PHOSPH/],[/UREA/,/UREA|\bBUN\b/],[/CREATININE/,/CREATININE/],[/AMYLASE/,/AMYLASE/],[/LIPASE/,/LIPASE/],[/TROP/,/TROP/],[/D.?DIMER/,/D.?DIMER/],[/PROCALCITONIN|\bPCT\b/,/PROCALCITONIN|\bPCT\b/],[/DENGUE|NS1/,/DENGUE|NS1/],[/MALARIA|\bMP\b/,/MALARIA|\bMP\b|PLASMODIUM/],[/WIDAL/,/WIDAL|TYPHI/],[/HIV/,/HIV/],[/HBSAG|HEPATITIS B/,/HBSAG|HEPATITIS/],[/\bHCV\b/,/HCV/],[/LACTATE/,/LACTATE/],[/ALBUMIN/,/ALBUMIN/],[/URIC/,/URIC/],[/SPUTUM/,/SPUTUM/],[/PERIPHERAL SMEAR|\bPS\b/,/SMEAR/]];
-  const repPages=[...new Set([...(out.types.lab||[]),...(out.types.radiology||[]),...(out.types.ecg||[])])].sort((x,y)=>x-y).map(n=>{const pg=pages.find(p=>p.n===n)||{};const T=(pg.text||'').toUpperCase();
-    const ds=[...new Set((T.match(/\d{1,2}[-\/. ](?:[A-Z]{3}[A-Z]*|\d{1,2})[-\/. ,]+\d{2,4}/g)||[]).map(normDate).filter(Boolean))];return {n,T,ds};});
+  // report pages: typed lab / radiology / ECG pages, plus any page that looks like a result sheet (cumulative lab reports often run
+  // over several pages and are typed by their first page only). Dates printed once in the header apply to the whole report file.
+  const REPMARK=/REFERENCE RANGE|BIOLOGICAL REF|REF\.? ?RANGE|NORMAL RANGE|NORMAL VALUE|\bRESULTS?\b[^\n]{0,40}\bUNITS?\b|SPECIMEN|SAMPLE (COLLECTED|RECEIVED|TYPE|NO)|REPORTED ON|CUMULATIVE|LAB(ORATORY)? REPORT|TEST NAME/;
+  const NOTREP=new Set([...(out.types.bill||[]),...(out.types.pharmacy||[]),...(out.types.summary||[]),...(out.types.approval||[]),...(out.types.claimform||[])]);
+  const repN=new Set([...(out.types.lab||[]),...(out.types.radiology||[]),...(out.types.ecg||[])]);
+  pages.forEach(p=>{if(!NOTREP.has(p.n)&&REPMARK.test(String(p.text||'').toUpperCase())) repN.add(p.n);});
+  const dOf=T=>[...new Set((T.match(/\d{1,2}[-\/. ](?:[A-Z]{3}[A-Z]*|\d{1,2})[-\/. ,]+\d{2,4}/g)||[]).map(normDate).filter(Boolean))];
+  const repPages=[...repN].sort((x,y)=>x-y).map(n=>{const pg=pages.find(p=>p.n===n)||{};const T=(pg.text||'').toUpperCase();return {n,T,ds:dOf(T),file:pg.file||''};});
+  const fileDates={};repPages.forEach(p=>{if(p.file) fileDates[p.file]=[...new Set((fileDates[p.file]||[]).concat(p.ds))];});
+  repPages.forEach(p=>{if(!p.ds.length&&p.file&&fileDates[p.file]) p.ds=fileDates[p.file].slice();});
+  out.reportPages=repPages.map(p=>p.n);
   const matcher=d=>{const D=String(d).toUpperCase();const syn=SYN.filter(([b])=>b.test(D)).map(([,r])=>r);
     const k=key(d);const par=((D.match(/\(([^)]*)\)/)||[])[1]||'').split(/[^A-Z0-9]+/).filter(x=>x.length>=3).slice(0,2);
     return T=>syn.some(r=>r.test(T))||(k.length&&k.every(w=>T.includes(w)))||(par.length&&par.every(w=>T.includes(w)));};
@@ -871,7 +880,7 @@ function docketAudit(pages,after,before,res,opt){
     const bDates=[...new Set(g.lines.map(l=>l.date).filter(Boolean))].sort();const rDates=[...new Set(hit.flatMap(p=>p.ds))].sort();
     let status,pend=[];
     if(!hit.length){status='Report pending';pend=bDates;}
-    else if(!rDates.length){status=hit.length>=bDates.length?'Report found':'Partial';if(status==='Partial') pend=bDates.slice(hit.length);}
+    else if(!rDates.length){status='Report found';} // combined report without dates: the test is reported — date cannot be checked
     else{pend=bDates.filter(d=>![-1,0,1].some(k=>rDates.includes(addDay(d,k))));status=!pend.length?'Report found':pend.length===bDates.length?'Date mismatch':'Partial';}
     const pAmt=status==='Report found'?0:g.lines.filter(l=>!l.date||pend.includes(l.date)).reduce((s,l)=>s+l.amount,0)||(status==='Report pending'?amt:0);
     out.tests.push({test:g.desc,code:g.code||'',billedDates:bDates,qty,amount:Math.round(amt*100)/100,pages:hit.map(p=>p.n),reportDates:rDates,status,pendingDates:pend,pendingAmt:Math.round(pAmt*100)/100});
