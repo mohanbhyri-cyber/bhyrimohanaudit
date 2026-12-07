@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796615305";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796615474";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -876,6 +876,9 @@ function docketAudit(pages,after,before,res,opt){
   out.reportPages=repPages.map(p=>p.n);
   const matcher=d=>{const D=String(d).toUpperCase();const syn=SYN.filter(([b])=>b.test(D)).map(([,r])=>r);
     const k=key(d);const par=((D.match(/\(([^)]*)\)/)||[])[1]||'').split(/[^A-Z0-9]+/).filter(x=>x.length>=3).slice(0,2);
+    const PANEL=[[/\bRFT\b|\bKFT\b|RENAL FUNCTION|KIDNEY FUNCTION/,/\bRFT\b|\bKFT\b|RENAL FUNCTION|KIDNEY FUNCTION|RENAL PROFILE/],[/\bLFT\b|LIVER FUNCTION/,/\bLFT\b|LIVER FUNCTION|LIVER PROFILE/],
+      [/\bCBC\b|\bCBP\b|COMPLETE BLOOD|HA?EMOGRAM/,/\bCBC\b|\bCBP\b|COMPLETE BLOOD|HA?EMOGRAM/],[/ELECTROLYTE/,/ELECTROLYTE/],[/LIPID/,/LIPID/],[/THYROID|\bTFT\b/,/THYROID|\bTFT\b|\bT3\b.*\bT4\b/],[/COAGULATION PROFILE/,/COAGULATION/]];
+    const pn=PANEL.find(([b])=>b.test(D));if(pn) return Object.assign(T=>pn[1].test(T),{panel:true});
     const IMG=/\bCT\b|\bMRI\b|\bUSG\b|ULTRASO|X-?RAY|DOPPLER|\bHRCT\b|\bCECT\b|\bNCCT\b|ANGIO/;
     if(IMG.test(D)){const body=D.replace(/\(.*?\)/g,' ').split(/[^A-Z]+/).filter(w=>w.length>=4&&!/^(SCAN|PLAIN|CONTRAST|VIEW|BEDSIDE|PORTABLE|WITH|WITHOUT|STUDY|SINGLE|DOUBLE|REPORT|FILM|DIGITAL|ANGIO|ANGIOGRAPHY|DOPPLER|ULTRASOUND|ULTRASONOGRAPHY|IMAGING|SCREENING|GUIDED)$/.test(w));
       const alias={CHEST:/CHEST|THORAX|LUNG/,ABDOMEN:/ABDOM|ABD\b|PELVI/,BRAIN:/BRAIN|HEAD|CRANI/,PELVIS:/PELVI/,SPINE:/SPINE|LUMBAR|CERVICAL|DORSAL/,KNEE:/KNEE/,NECK:/NECK/,KUB:/KUB|KIDNEY|RENAL/};
@@ -894,6 +897,7 @@ function docketAudit(pages,after,before,res,opt){
     if(!hit.length){status='Report pending';pend=bDates;}
     else if(!rDates.length){status='Report found';} // combined report without dates: the test is reported — date cannot be checked
     else{pend=bDates.filter(d=>![-1,0,1].some(k=>rDates.includes(addDay(d,k))));status=!pend.length?'Report found':pend.length===bDates.length?'Date mismatch':'Partial';}
+    if(m.panel&&hit.length) nRep=Math.max(nRep,qty); // panel test (RFT, LFT, CBC…): its report on file is enough
     if(status==='Report found'&&qty>1&&nRep<qty){status='Fewer reports than billed';}
     const pAmt=status==='Fewer reports than billed'?Math.round((qty-nRep)*(amt/qty)*100)/100:status==='Report found'?0:g.lines.filter(l=>!l.date||pend.includes(l.date)).reduce((s,l)=>s+l.amount,0)||(status==='Report pending'?amt:0);
     out.tests.push({test:g.desc,code:g.code||'',billedDates:bDates,qty,reports:hit.length?nRep:0,amount:Math.round(amt*100)/100,pages:hit.map(p=>p.n),reportDates:rDates,status,pendingDates:pend,pendingAmt:Math.round(pAmt*100)/100});
