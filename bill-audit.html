@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796822000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796823000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -278,18 +278,22 @@ function parseBill(lines){
     const L=raw.replace(/\s+/g,' ').trim(); if(!L) return;
     let m=L.match(DATE_RE);
     if(m){const mo=MONTHS[m[3].toLowerCase()]; if(mo){date=`${m[4]}-${String(mo).padStart(2,'0')}-${m[2].padStart(2,'0')}`;section='';sub='';return;}}
-    if(!L.includes('*')&&SECTION_RE.test(L)){section=L.match(SECTION_RE)[1];sub='';return;}
+    if(!L.includes('*')&&SECTION_RE.test(L)){const t=L.match(SECTION_RE)[1];
+      // KIMS prints "Pharmacy Charges" (no amount) as a sub-head under Service Charges for drug administration (PHA0…): keep the section
+      if(/^Pharmacy Charges$/i.test(L)&&/Service/i.test(section)){sub=t;return;}
+      section=t;sub='';return;}
     m=L.match(ITEM_RE);
     if(m&&date){
       let toks=m[1].split(' ');let ref='';
       if(toks.length>1&&REF_RE.test(toks[0])) ref=toks.shift();
+      if(toks.length>2&&toks[0]==='S'&&/^[A-Z]{2,4}\d{3,}/.test(toks[1])) toks.shift(); // stray 'S' from the service-ref column
       if(toks.length>1&&/^\d{8}$/.test(toks[toks.length-1])) toks.pop();
       let code='';
       if(toks.length>1&&/^[A-Z0-9.+\-\/]{3,}$/.test(toks[0])&&/\d/.test(toks[0])&&/[A-Z]/.test(toks[0])) code=toks.shift();
       const desc=toks.join(' ');
       const qty=num(m[2]),rate=num(m[3]),amount=num(m[4]);
       const sec=section, isReturn=/Return/i.test(sec)||amount<0;
-      const isPharm=ref?/^(IPB|CAT|PRB|OPB)/.test(ref):(/Pharmacy/i.test(sec)||/PHARMACY/i.test(sub));
+      const isPharm=ref?/^(IPB|CAT|PRB|OPB)/.test(ref):(!/^PHA0/.test(code)&&(/Pharmacy/i.test(sec)||/PHARMACY/i.test(sub)&&!/Service/i.test(sec)));
       const isConsult=(/Consult/i.test(sec)||(/^DM\d+/.test(code)&&!/Professional/i.test(sec)));
       items.push({idx,date,section:sec,sub,ref,code,desc,qty,rate,amount,isReturn,isPharm,isConsult,raw:L});
       return;
