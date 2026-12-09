@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en"><head>
-<script>window.__BUILD="1796823000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796826000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bmohanaudit — Audit findings tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <style>
 *{box-sizing:border-box;min-width:0}
 body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f3f6f8;color:#17222d}
@@ -67,9 +68,10 @@ code{background:#eef3f7;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere
 </style></head>
 <body>
 <header><div><a href="index.html">← Bmohanaudit</a><h1>Audit findings tracker</h1><div class="hs" id="mode">Loading…</div></div>
-<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn hd" id="setupBtn" type="button">Connect Google Sheet</button><button class="btn hd" id="addBtn" type="button">+ Add finding</button></div></header>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn hd" id="setupBtn" type="button">Google Sheet (optional)</button><button class="btn hd" id="addBtn" type="button">+ Add finding</button></div></header>
 <main>
-<div class="box warn" id="localNote" hidden>Findings are being saved <b>on this computer only</b>. To share one register with your team, <a href="#" id="setupLink">connect your Google Sheet</a>.</div>
+<div class="box" id="localNote" hidden><b>No server needed.</b> Findings are saved in this browser on this computer. Click <b>Backup</b> regularly to keep a copy (<span id="lastBk">no backup yet</span>). To use them on another computer, click <b>Import</b> there and choose the backup or Excel file. If you later want one live register for the whole team, you can <a href="#" id="setupLink">connect a Google Sheet</a> (optional).</div>
+<div class="box" id="impNote" hidden></div>
 <div class="box err" id="errNote" hidden></div>
 <section class="figs" id="figs"></section>
 <div class="bar">
@@ -79,6 +81,8 @@ code{background:#eef3f7;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere
   <label class="l">Risk<select id="fRisk"></select></label>
   <label class="chk"><input type="checkbox" id="fOd"> Overdue only</label>
   <button class="btn w" id="xlBtn" type="button">Export Excel</button>
+  <button class="btn w" id="impBtn" type="button">Import</button><input type="file" id="impFile" accept=".xlsx,.xls,.csv,.json" hidden>
+  <button class="btn w" id="bkBtn" type="button">Backup</button>
   <button class="btn w" id="refBtn" type="button">Refresh</button>
   <span class="muted" id="cnt"></span>
 </div>
@@ -89,7 +93,7 @@ code{background:#eef3f7;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere
   <div class="card"><h2>Pending recovery by audit area</h2><div id="byArea"></div></div>
   <div class="card"><h2>Findings by status</h2><div id="bySt"></div></div>
 </div>
-<p class="muted" style="margin-top:14px">Findings are stored in your own Google Sheet (or this browser, until connected). Nothing is sent anywhere else.</p>
+<p class="muted" style="margin-top:14px">No server: findings stay in this browser (or in your own Google Sheet, if you connect one). Nothing is sent anywhere else.</p>
 </main>
 
 <div class="ov" id="ov" hidden><form class="panel" id="form" novalidate>
@@ -116,8 +120,8 @@ code{background:#eef3f7;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere
 </form></div>
 
 <div class="ov" id="sov" hidden><div class="panel setup">
-  <h2><span>Connect Google Sheet</span><button class="x" type="button" id="sClose" aria-label="Close">×</button></h2>
-  <p>One-time setup (about 5 minutes) so the whole team shares one register, stored in your Google Drive:</p>
+  <h2><span>Google Sheet (optional)</span><button class="x" type="button" id="sClose" aria-label="Close">×</button></h2>
+  <p>Not needed: the tracker works without it. Set this up only if the whole team should edit one live register, stored in your Google Drive (about 5 minutes):</p>
   <ol>
     <li>Create a new Google Sheet, e.g. <b>Audit Findings Register</b>.</li>
     <li>In it, open <b>Extensions → Apps Script</b>, delete what is there and paste the code from <a href="https://github.com/mohanbhyri-cyber/bhyrimohanaudit/blob/main/apps-script/Code.gs" target="_blank" rel="noopener">apps-script/Code.gs</a>. Save.</li>
@@ -178,7 +182,7 @@ async function refresh(){
   try{items=await api({action:"list"});loaded=true;showErr("")}
   catch(e){showErr("Couldn't load from the Google Sheet: "+(e.message||e)+" Check the web app URL and that it is deployed with access 'Anyone'.")}
   $("mode").textContent=url?"Shared register · Google Sheet · "+items.length+" findings":"Saved on this computer only · "+items.length+" findings";
-  $("localNote").hidden=!!url;$("setupBtn").textContent=url?"Sheet connected ✓":"Connect Google Sheet";
+  $("localNote").hidden=!!url;$("setupBtn").textContent=url?"Sheet connected ✓":"Google Sheet (optional)";showBk();
   render();
 }
 
@@ -258,13 +262,51 @@ $("exBtn").onclick=async()=>{
   catch(err){showErr("Couldn't add examples: "+(err.message||err))}finally{$("exBtn").disabled=false}
 };
 
-// ---- export ----
+// ---- export / backup / import (no server) ----
+const HEAD=[["code","Finding ID"],["date","Date"],["area","Audit area"],["dept","Department"],["finding","Finding"],["risk","Risk"],["impact","Impact (₹)"],["recovered","Recovered (₹)"],["pending","Pending (₹)"],["status","Status"],["owner","Owner"],["target","Target date"],["closed","Closure date"],["overdue","Overdue"],["cause","Root cause"],["recommendation","Recommendation"],["response","Management response"]];
+function dl(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+const rowOut=f=>{const o={};HEAD.forEach(([k,h])=>o[h]=k==="pending"?pend(f):k==="overdue"?(isOd(f)?"Yes":"No"):(k==="impact"||k==="recovered")?(+f[k]||0):(f[k]??""));return o};
 $("xlBtn").onclick=()=>{
-  const H=["Finding ID","Date","Audit area","Department","Finding","Risk","Impact (₹)","Recovered (₹)","Pending (₹)","Status","Owner","Target date","Closure date","Overdue","Root cause","Recommendation","Management response"];
+  const list=filtered().map(rowOut);
+  if(window.XLSX){const wb=XLSX.utils.book_new(),ws=XLSX.utils.json_to_sheet(list,{header:HEAD.map(h=>h[1])});
+    ws["!cols"]=HEAD.map(([k])=>({wch:/finding|cause|recommendation|response/.test(k)?50:14}));XLSX.utils.book_append_sheet(wb,ws,"Findings");
+    dl(new Blob([XLSX.write(wb,{bookType:"xlsx",type:"array"})],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),"audit-findings-"+today()+".xlsx");return}
   const q=v=>{v=String(v??"");return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-  const csv="﻿"+[H,...filtered().map(f=>[f.code,f.date,f.area,f.dept,f.finding,f.risk,+f.impact||0,+f.recovered||0,pend(f),f.status,f.owner,f.target,f.closed,isOd(f)?"Yes":"No",f.cause,f.recommendation,f.response])].map(r=>r.map(q).join(",")).join("\r\n");
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="audit-findings-"+today()+".csv";document.body.appendChild(a);a.click();a.remove();
+  dl(new Blob(["﻿"+[HEAD.map(h=>h[1]),...list.map(o=>HEAD.map(h=>o[h[1]]))].map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv"}),"audit-findings-"+today()+".csv");
 };
+function showBk(){const b=store.get("bm_find_bk");$("lastBk").textContent=b?"last backup "+fmtD(b):"no backup yet"}
+$("bkBtn").onclick=()=>{dl(new Blob([JSON.stringify({app:"bmohanaudit-findings",saved:new Date().toISOString(),findings:items},null,1)],{type:"application/json"}),"findings-backup-"+today()+".json");store.set("bm_find_bk",today());showBk()};
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+function normDate(v){if(v==null||v==="")return"";if(v instanceof Date&&!isNaN(v))return v.getFullYear()+"-"+String(v.getMonth()+1).padStart(2,"0")+"-"+String(v.getDate()).padStart(2,"0");
+  if(typeof v==="number"&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+"-"+String(d.getUTCDate()).padStart(2,"0")}
+  const t=String(v).trim();let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+  m=t.match(/^(\d{1,2})[\/\-. ]([A-Za-z]{3})[A-Za-z]*[\/\-. ,]+(\d{2,4})$/);if(m&&MON[m[2].toLowerCase()])return(m[3].length===2?"20"+m[3]:m[3])+"-"+String(MON[m[2].toLowerCase()]).padStart(2,"0")+"-"+m[1].padStart(2,"0");
+  m=t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);if(m)return(m[3].length===2?"20"+m[3]:m[3])+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0"); // dd-mm-yyyy (India)
+  return t}
+const KEYMAP={};HEAD.forEach(([k,h])=>{KEYMAP[h.toLowerCase().replace(/[^a-z]/g,"")]=k;KEYMAP[k.toLowerCase()]=k});
+Object.assign(KEYMAP,{id:"code",findingid:"code",dateidentified:"date",auditarea:"area",area:"area",departmentunit:"dept",findingobservation:"finding",observation:"finding",financialimpact:"impact",impact:"impact",recovered:"recovered",targetdate:"target",closuredate:"closed",rootcause:"cause",managementresponse:"response"});
+function fromRow(r){const o={};for(const[h,v]of Object.entries(r)){const k=KEYMAP[String(h).toLowerCase().replace(/[^a-z]/g,"")];if(k&&!["pending","overdue"].includes(k))o[k]=v}
+  if(!o.code||!o.finding)return null;
+  ["date","target","closed"].forEach(k=>o[k]=normDate(o[k]));["impact","recovered"].forEach(k=>o[k]=+String(o[k]??"").replace(/[₹,\s]/g,"")||0);
+  FIELDS.forEach(k=>{if(o[k]==null)o[k]="";if(typeof o[k]==="string")o[k]=o[k].trim()});
+  if(!RISKS.includes(o.risk))o.risk=RISKS.find(x=>x.toLowerCase()===String(o.risk).toLowerCase())||"Medium";
+  if(!STATUSES.includes(o.status))o.status=STATUSES.find(x=>x.toLowerCase()===String(o.status).toLowerCase())||"Open";
+  if(!AREAS.includes(o.area))o.area=AREAS.find(x=>x.toLowerCase()===String(o.area).toLowerCase())||o.area||AREAS[0];
+  o.code=String(o.code);return o}
+$("impBtn").onclick=()=>$("impFile").click();
+$("impFile").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;const note=$("impNote");note.hidden=false;note.className="box";note.textContent="Reading "+file.name+"…";
+  try{let rows;
+    if(/\.json$/i.test(file.name)){const j=JSON.parse(await file.text());rows=(Array.isArray(j)?j:j.findings||[]).map(fromRow)}
+    else{if(!window.XLSX)throw new Error("the Excel reader didn't load (check the internet connection)");
+      const wb=XLSX.read(await file.arrayBuffer(),{cellDates:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""}).map(fromRow)}
+    rows=rows.filter(Boolean);if(!rows.length)throw new Error("no findings found. The file needs at least the Finding ID and Finding columns");
+    let added=0,updated=0;busy=true;
+    for(const r of rows){const ex=items.find(f=>String(f.code)===r.code);if(ex){r.id=ex.id;r.createdAt=ex.createdAt;updated++}else added++;items=await api({action:"save",row:r})}
+    note.textContent=`Imported ${file.name}: ${added} new finding${added===1?"":"s"}, ${updated} updated (matched by Finding ID).`;render();refreshMode();
+  }catch(err){note.className="box err";note.textContent="Couldn't import: "+(err.message||err)}finally{busy=false}
+};
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
 $("refBtn").onclick=refresh;
 
 // ---- connect ----

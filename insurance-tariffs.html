@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head>
+<script>window.__BUILD="1796826000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bmohanaudit — Insurance tariffs &amp; discounts</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f3f6f8;color:#17222d}
+header{background:#0f5c8c;color:#fff;padding:20px 24px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+header a{color:#cfe6f5;font-size:13px;text-decoration:none}h1{margin:4px 0 0;font-size:23px}.hs{font-size:13px;opacity:.9}
+main{max-width:1250px;margin:0 auto;padding:16px 20px 40px}
+button,input,select{font:inherit;color:inherit}
+.btn{background:#fff;color:#0f5c8c;border:0;padding:9px 16px;border-radius:8px;font-weight:600;cursor:pointer;min-height:40px}
+.btn.b{background:#0f5c8c;color:#fff}
+.box{background:#fff;border:1px solid #dde3e9;border-left:4px solid #0f5c8c;border-radius:10px;padding:12px 14px;margin:0 0 12px}
+.box.err{border-left-color:#c62828}
+.figs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.fg{background:#fff;border:1px solid #dde3e9;border-radius:12px;padding:12px 14px}.fg b{display:block;font-size:26px;line-height:1.1;color:#0f5c8c}.fg span{font-size:12.5px;color:#5d6a77}
+.fg.r b{color:#c62828}.fg.a b{color:#9a5a00}
+@media(max-width:760px){.figs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:#fff;border:1px solid #dde3e9;border-radius:12px;padding:12px 14px}
+label.l{display:flex;flex-direction:column;font-size:12px;color:#5d6a77;gap:3px}
+.bar input,.bar select,.inp input{padding:7px 9px;border:1px solid #c9d2da;border-radius:7px;background:#fff;min-height:38px;font-size:15px}
+#q{width:260px;max-width:100%}.muted{color:#5d6a77;font-size:12.5px}
+.tw{overflow-x:auto;margin-top:12px;background:#fff;border:1px solid #dde3e9;border-radius:12px}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #e6ebef;padding:9px 10px;text-align:left;vertical-align:top}
+th{background:#eef3f7;font-size:12.5px;white-space:nowrap}
+.nm{font-weight:700}.pill{display:inline-block;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap}
+.ok{background:#e6f4ea;color:#1e6b34}.exp{background:#fde4e4;color:#b71c1c}.soon{background:#fff1dc;color:#9a5a00}.na{background:#eef3f7;color:#5d6a77}
+.d b{color:#0f5c8c;font-size:15px}.ex{display:block;font-size:12px;color:#5d6a77}.epd{display:inline-block;margin-top:3px;font-size:12px;padding:1px 7px;border-radius:8px;background:#eef3f7}
+.dt{white-space:nowrap}.src{font-size:12px;color:#5d6a77;overflow-wrap:anywhere;max-width:280px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;margin-top:12px}
+.card{background:#fff;border:1px solid #dde3e9;border-radius:12px;padding:14px 16px}h2{font-size:16px;margin:0 0 10px;color:#0f5c8c}
+.inp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px}.inp input{width:100%}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.empty{padding:28px;text-align:center;color:#5d6a77}
+@media(max-width:780px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){#reg thead{display:none}#reg tr{display:grid;padding:8px 10px}#reg td{border:0;padding:2px 0 2px 7em;display:flow-root}#reg td::before{content:attr(data-l);float:left;width:6.5em;margin-left:-7em;color:#5d6a77;font-size:12px}#reg td:empty{display:none}}
+</style></head>
+<body>
+<header><div><a href="index.html">← Bmohanaudit</a><h1>Insurance tariffs &amp; discounts</h1><div class="hs" id="src">Agreed discount, tariff and MOU validity for each insurer and TPA</div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="loadBtn" type="button">Load terms file</button><input type="file" id="ft" accept=".xlsx,.xls,.csv,.json" hidden><button class="btn" id="clrBtn" type="button" hidden>Remove from this browser</button></div></header>
+<main>
+<div class="box" id="intro">The terms are <b>not stored in this website</b>. Click <b>Load terms file</b> and choose your <b>Insurer discount terms.xlsx</b>. It stays in this browser only and is also used by the Insurance / TPA bill audit. Anyone else who opens this page sees it empty.</div>
+<div class="box err" id="err" hidden></div>
+<section class="figs" id="figs"></section>
+<div class="bar">
+  <label class="l">Search<input type="search" id="q" placeholder="Insurer, TPA, tariff…"></label>
+  <label class="l">Show<select id="fs"><option value="">All</option><option value="ok">Valid</option><option value="soon">Expiring in 6 months</option><option value="exp">Expired</option><option value="nd">No dates recorded</option></select></label>
+  <span class="muted" id="cnt"></span>
+</div>
+<div class="tw"><table id="reg"><thead><tr><th>Insurer / TPA</th><th>Status</th><th>Discount</th><th>Valid from – till</th><th>Tariff</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="empty" id="empty">No terms loaded in this browser yet.</div></div>
+<div class="two">
+  <div class="card"><h2>Discount calculator</h2>
+    <div class="inp">
+      <label class="l">Total bill ₹<input type="number" min="0" id="c_total" value="250000"></label>
+      <label class="l">Packages ₹<input type="number" min="0" id="c_packages" value="0"></label>
+      <label class="l">Pharmacy ₹<input type="number" min="0" id="c_pharmacy" value="60000"></label>
+      <label class="l">Consumables ₹<input type="number" min="0" id="c_consumables" value="25000"></label>
+      <label class="l">Implants ₹<input type="number" min="0" id="c_implants" value="40000"></label>
+      <label class="l">Lab investigations ₹<input type="number" min="0" id="c_lab" value="15000"></label>
+      <label class="l">Blood products ₹<input type="number" min="0" id="c_blood" value="0"></label>
+    </div>
+    <p class="muted">Sample figures. Type your bill's split. PSU insurers (Oriental, New India, United India, National) follow the PSU / GIPSA PPN terms, not these private-insurance discounts.</p></div>
+  <div class="card"><h2>Expected discount by payer</h2><div class="tw" style="margin:0;border:0"><table><thead><tr><th>Payer</th><th class="n">Discountable</th><th class="n">Discount</th></tr></thead><tbody id="cres"></tbody></table></div></div>
+</div>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const inr=n=>"₹"+Math.round(+n||0).toLocaleString("en-IN");
+const ymd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const T0=new Date(),today=ymd(T0),soon=(()=>{const d=new Date(T0);d.setMonth(d.getMonth()+6);return ymd(d)})();
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const fmt=s=>{if(!s)return"";const[y,m,d]=s.split("-");return d+" "+Object.keys(MON)[+m-1].replace(/^./,c=>c.toUpperCase())+" "+y};
+const CATS={pharmacy:"Pharmacy",consumables:"Consumables",implants:"Implants",packages:"Packages",lab:"Lab",blood:"Blood products"};
+const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}};
+let TERMS=(()=>{try{return JSON.parse(store.get("ins_terms")||"null")}catch{return null}})();
+
+// same reader as the bill audit, so one file serves both pages
+const COL={insurertpa:"name",insurer:"name",tpa:"name",name:"name",alsoknownas:"aka",aliases:"aka",discount:"pct",discountpct:"pct",excludes:"excl",excluding:"excl",labdiscount:"lab",labdiscountpct:"lab",epd:"epd",epdpct:"epd",epddays:"epdDays",validfrom:"from",validtill:"till",validto:"till",tariff:"tariff",source:"src"};
+function dt(v){if(!v)return"";if(v instanceof Date&&!isNaN(v))return ymd(v);const t=String(v).trim();let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+  m=t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);if(m)return m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");
+  m=t.match(/^(\d{1,2})[\/\-. ]([A-Za-z]{3})[A-Za-z]*[\/\-. ,]+(\d{4})$/);if(m&&MON[m[2].toLowerCase()])return m[3]+"-"+String(MON[m[2].toLowerCase()]).padStart(2,"0")+"-"+m[1].padStart(2,"0");return""}
+function row(r){const o={};for(const[h,v]of Object.entries(r)){const k=COL[String(h).toLowerCase().replace(/[^a-z]/g,"")];if(k)o[k]=v}
+  if(!o.name||o.pct===""||o.pct==null)return null;const lst=x=>Array.isArray(x)?x:String(x||"").split(/[,;\/]+/).map(s=>s.trim()).filter(Boolean);
+  const ex=lst(o.excl).map(s=>s.toLowerCase()).map(s=>/pharm|drug|medic/.test(s)?"pharmacy":/consum/.test(s)?"consumables":/implant/.test(s)?"implants":/pack/.test(s)?"packages":/lab|invest/.test(s)?"lab":/blood/.test(s)?"blood":"").filter(Boolean);
+  return{name:String(o.name).trim(),aka:lst(o.aka),pct:+String(o.pct).replace("%","")||0,excl:[...new Set(ex)],lab:+String(o.lab||"").replace("%","")||0,epd:+String(o.epd||"").replace("%","")||0,epdDays:String(o.epdDays||""),from:dt(o.from),till:dt(o.till),tariff:String(o.tariff||""),src:String(o.src||"")}}
+const status=t=>!t.till?["nd","No dates recorded","na"]:t.till<today?["exp","Expired","exp"]:t.till<=soon?["soon","Expiring soon","soon"]:["ok","Valid","ok"];
+const terms=t=>`${t.pct}%${t.excl.length?"":" on total bill"}`;
+const exTxt=t=>(t.excl.length?"Excl. "+t.excl.map(k=>CATS[k].toLowerCase()).join(", "):"")+(t.lab?` · ${t.lab}% on lab`:"");
+
+function render(){
+  const L=TERMS?TERMS.list:[];
+  $("empty").hidden=L.length>0;$("clrBtn").hidden=!TERMS;
+  $("src").textContent=TERMS?`From ${TERMS.file} · ${L.length} payers · kept in this browser only`:"Agreed discount, tariff and MOU validity for each insurer and TPA";
+  const c=k=>L.filter(t=>status(t)[0]===k).length;
+  $("figs").innerHTML=L.length?[["Payers with terms",L.length,""],["Valid",c("ok"),""],["Expiring in 6 months",c("soon"),"a"],["Expired",c("exp"),"r"],["No dates recorded",c("nd"),"a"]].map(([l,v,k])=>`<div class="fg ${k}"><b>${v}</b><span>${l}</span></div>`).join(""):"";
+  const q=$("q").value.trim().toLowerCase(),fs=$("fs").value;
+  const list=L.filter(t=>(!fs||status(t)[0]===fs)&&(!q||[t.name,...t.aka,t.tariff,t.src].join(" ").toLowerCase().includes(q)))
+    .sort((a,b)=>({exp:0,soon:1,ok:2,nd:3}[status(a)[0]]-{exp:0,soon:1,ok:2,nd:3}[status(b)[0]])||a.name.localeCompare(b.name));
+  $("rows").innerHTML=list.map(t=>{const s=status(t);return`<tr>
+    <td data-l="Payer"><span class="nm">${esc(t.name)}</span>${t.aka.length?`<span class="ex">${esc(t.aka.join(", "))}</span>`:""}</td>
+    <td data-l="Status"><span class="pill ${s[2]}">${s[1]}</span></td>
+    <td data-l="Discount" class="d"><b>${esc(terms(t))}</b><span class="ex">${esc(exTxt(t))}</span>${t.epd?`<span class="epd">EPD ${t.epd}%${t.epdDays?" within "+esc(t.epdDays):""}</span>`:""}</td>
+    <td data-l="Validity" class="dt">${t.from||t.till?esc(fmt(t.from))+" – "+esc(fmt(t.till)):'<span class="ex">not recorded</span>'}</td>
+    <td data-l="Tariff">${esc(t.tariff)}</td><td data-l="Source" class="src">${esc(t.src)}</td></tr>`}).join("");
+  $("cnt").textContent=L.length?`${list.length} of ${L.length} shown`:"";
+  calc();
+}
+function calc(){
+  const L=TERMS?TERMS.list:[],v=k=>Math.max(0,+$("c_"+k).value||0),T=v("total");
+  const r=L.map(t=>{const base=Math.max(0,T-t.excl.reduce((s,k)=>s+v(k),0));return{t,base,d:base*t.pct/100+(t.lab?v("lab")*t.lab/100:0)}}).sort((a,b)=>b.d-a.d);
+  $("cres").innerHTML=r.length?r.map(x=>`<tr${status(x.t)[0]==="exp"?' style="opacity:.55"':""}><td>${esc(x.t.name)}${status(x.t)[0]==="exp"?' <span class="ex">expired</span>':""}</td><td class="n">${inr(x.base)}</td><td class="n">${inr(x.d)} <span class="ex">${esc(terms(x.t))}</span></td></tr>`).join(""):'<tr><td colspan="3" class="muted">Load the terms file to see the discounts.</td></tr>';
+}
+["q","fs"].forEach(id=>$(id).addEventListener("input",render));
+document.querySelectorAll(".inp input").forEach(i=>i.addEventListener("input",calc));
+$("loadBtn").onclick=()=>{$("ft").value="";$("ft").click()};
+$("clrBtn").onclick=()=>{store.set("ins_terms",null);TERMS=null;render()};
+$("ft").onchange=async e=>{const f=e.target.files[0];if(!f)return;$("err").hidden=true;
+  try{let rows;if(/\.json$/i.test(f.name)){const j=JSON.parse(await f.text());rows=Array.isArray(j)?j:(j.list||[])}
+    else{if(!window.XLSX)throw new Error("the Excel reader didn't load. Check the internet connection and try again.");const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""})}
+    const list=rows.map(r=>r.pct!=null&&r.name&&Array.isArray(r.excl)?r:row(r)).filter(Boolean);
+    if(!list.length)throw new Error("no rows with Insurer / TPA and Discount % were found.");
+    TERMS={file:f.name,list};store.set("ins_terms",JSON.stringify(TERMS));render();
+  }catch(err){$("err").hidden=false;$("err").textContent="Couldn't read the file: "+(err.message||err)}};
+window.addEventListener("storage",e=>{if(e.key==="ins_terms"){try{TERMS=JSON.parse(e.newValue||"null")}catch{TERMS=null}render()}});
+render();
+}
+</script>
+</body></html>
