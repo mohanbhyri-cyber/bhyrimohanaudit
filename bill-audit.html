@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796823000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796824000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -72,7 +72,8 @@ pre.raw{max-height:340px;overflow:auto;background:#f6f8fa;padding:10px;font-size
  <label class="cg">Ward eligibility<select id="o-ward"><option value="general">General ward</option><option value="semi" selected>Twin sharing / Semi-private</option><option value="private">Single room / Private</option></select></label>
  <label><span class="cgt">Consultations to bill per day</span><span class="inst">ICU-day visits allowed (ward days: 1)</span><input type="number" id="o-max" value="2" min="0" style="width:90px"></label>
  <label class="cg" style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="o-strict"> Deduct items inside the package period (strict CGHS)</label>
- <label class="ins">Insurer / TPA<input type="text" id="i-name" placeholder="e.g. Star Health / Medi Assist" style="width:190px"></label>
+ <label class="ins">Insurer / TPA<input type="text" id="i-name" list="i-names" placeholder="e.g. Star Health / Medi Assist" style="width:190px"><datalist id="i-names"></datalist></label>
+ <label class="ins">Agreed discount terms<span style="display:flex;gap:6px;align-items:center"><button type="button" class="sec" id="i-terms" style="padding:5px 10px">Load file</button><span id="i-terms-st" class="muted" style="font-size:12px;max-width:260px"></span></span><input type="file" id="fterms" accept=".xlsx,.xls,.csv,.json" hidden></label>
  <label class="ins">Sum insured ₹<input type="number" id="i-si" style="width:110px"></label>
  <label class="ins">Balance SI ₹<input type="number" id="i-bal" style="width:110px" placeholder="optional"></label>
  <label class="ins">Room rent limit ₹/day<input type="number" id="i-room" style="width:100px" placeholder="or % →"></label>
@@ -269,6 +270,8 @@ function parseBill(lines){
   head.billNo=g(/(?:Bill No|Approx\. Bill No)\s*:?\s*([A-Z]{2,}\d+)/);
   head.org=g(/Organization\s*\d*\s*:?\s*([A-Z][A-Z ().]+?)(?:\s+(?:ORG|Admitted|$))/m);
   head.procedure=g(/Procedures\/Surgery\s*:?\s*([^\n]+)/);
+  head.tpa=g(/Ins\.Com\.Name\s*:?\s*([A-Z][A-Z0-9 .&()\-]+?)(?=\s{2,}|\s+Ins\.Com|\n|$)/m);
+  if(!head.org) head.org=g(/Organi[sz]ation\s*:?\s*([A-Z][A-Z0-9 .&()\-]+?)(?=\s{2,}|\s+(?:ORG|INS|Admitted)|\n|$)/m);
   head.grandTotal=num(g(/(?:Grand Total|Total Bill Amount)\s+([\d,]+\.\d\d)/i));
   head.discount=num(g(/DISCOUNT[^\n]*?([\d,]+\.\d\d)\s*$/im));
   head.discountText=g(/([^\n]*DISCOUNT[^\n]*)/i);
@@ -287,7 +290,7 @@ function parseBill(lines){
       let toks=m[1].split(' ');let ref='';
       if(toks.length>1&&REF_RE.test(toks[0])) ref=toks.shift();
       if(toks.length>2&&toks[0]==='S'&&/^[A-Z]{2,4}\d{3,}/.test(toks[1])) toks.shift(); // stray 'S' from the service-ref column
-      if(toks.length>1&&/^\d{8}$/.test(toks[toks.length-1])) toks.pop();
+      let hsn='';if(toks.length>1&&/^\d{8}$/.test(toks[toks.length-1])) hsn=toks.pop();
       let code='';
       if(toks.length>1&&/^[A-Z0-9.+\-\/]{3,}$/.test(toks[0])&&/\d/.test(toks[0])&&/[A-Z]/.test(toks[0])) code=toks.shift();
       const desc=toks.join(' ');
@@ -295,7 +298,7 @@ function parseBill(lines){
       const sec=section, isReturn=/Return/i.test(sec)||amount<0;
       const isPharm=ref?/^(IPB|CAT|PRB|OPB)/.test(ref):(!/^PHA0/.test(code)&&(/Pharmacy/i.test(sec)||/PHARMACY/i.test(sub)&&!/Service/i.test(sec)));
       const isConsult=(/Consult/i.test(sec)||(/^DM\d+/.test(code)&&!/Professional/i.test(sec)));
-      items.push({idx,date,section:sec,sub,ref,code,desc,qty,rate,amount,isReturn,isPharm,isConsult,raw:L});
+      items.push({idx,date,section:sec,sub,ref,code,desc,qty,rate,amount,isReturn,isPharm,isConsult,hsn,raw:L});
       return;
     }
     if(!L.includes('*')&&/^[A-Z][A-Z0-9 &\/().,\-]+?(\s[\d,]+\.\d\d)?$/.test(L)&&!/^Page|Patient Name|Admission No|Note/i.test(L)){
@@ -369,6 +372,22 @@ function pkgDays(code,desc,cat,rate){
 }
 const ROOM_CAP={general:1500,semi:3000,private:4500}; // Annexure-III Table 1, per day
 const IMPLANT_RE=/COIL\b|MICROCOIL|SPIRALE|STENT|IMPLANT|VALVE|\bMESH\b|\bIOL\b|INTRA ?OCULAR LENS|\bLENS\b|BALLOON|GRAFT|\bPLATE\b|\bSCREWS?\b|PROSTHES|PACEMAKER|\bNAIL\b|K-?WIRE|\bCUP\b|\bSTEM\b|\bLINER\b|\bRODS?\b|\bCAGE\b|\bCLIPS?\b|OCCLUDER|\bICD\b|\bCRT-?[DP]?\b|\bANCHOR\b/i;
+// ---- agreed insurer / TPA discount: bill split by the categories discount letters exclude ----
+const DISC_CAT={pharmacy:'Pharmacy',consumables:'Consumables',implants:'Implants',packages:'Packages',lab:'Lab',blood:'Blood products',other:'Other services'};
+const CONSUMABLE_RE=/CANNULA|\bSET\b|ELECTRODE|UNDERPAD|GLOVE|SYRINGE|NEEDLE|CATHETER|DRESSING|GAUZE|\bTUBE\b|TUBING|\bMASK\b|SUTURE|\bBAG\b|CIRCUIT|FILTER|SPONGE|\bPAD\b|BANDAGE|PLASTER|\bTAPE\b|DRAPE|\bGOWN\b|CAP\b|STRIP|LANCET|KIT\b|CONNECTOR|STOPCOCK|EXTENSION|SHEATH|GUIDE ?WIRE|SWAB|COTTON|FIXATOR|CANISTER|SPIROMETER|NEBULI[SZ]ER|DIAPER|URO ?BAG|RYLE|FOLEY|SUCTION|CLAMP|STAPLER|CARTRIDGE|TROCAR/i;
+const RADIO_RE=/\bCT\b|MRI|ULTRASOUND|\bUSG\b|X-?RAY|DOPPLER|\bECHO|FIBRO ?SCAN|MAMMO|PET\b|ANGIO|SCAN\b/i;
+function discCat(l){
+  if(/Package/i.test(l.section)&&(l.isProc||/^PKG|PACKAGE/i.test(l.desc+l.code)||l.pkgFrom)) return 'packages';
+  if(IMPLANT_RE.test(l.desc)&&(l.isPharm||/IMPLANT/i.test(l.section))) return 'implants';
+  if(l.isPharm) return (/^(9018|9019|9021|3005|4015|3006|9020|4014|6307|3926)/.test(l.hsn||'')||CONSUMABLE_RE.test(l.desc))&&!/^3004/.test(l.hsn||'')?'consumables':'pharmacy';
+  if(/BLOOD|PRBC|\bFFP\b|PLATELET|CRYO|WHOLE BLOOD|PACKED CELL/i.test(l.desc)&&!/BLOOD (SUGAR|UREA|GROUP|CULTURE|GAS)|\bCBP\b|\bCBC\b/i.test(l.desc)&&/Blood|Service|Other/i.test(l.section)) return 'blood';
+  if((/Laborator|INVESTIGATION|Investigation/i.test(l.section)||/^LB\d/.test(l.code||''))&&!RADIO_RE.test(l.desc)&&!/^(CTS|MRI|USG|XRA|RAD)/.test(l.code||'')) return 'lab';
+  return 'other';}
+function discSplit(A){const C={total:0};Object.keys(DISC_CAT).forEach(k=>C[k]=0);for(const l of A){const k=discCat(l);C[k]+=l.amount;C.total+=l.amount;}Object.keys(C).forEach(k=>C[k]=Math.round(C[k]*100)/100);return C;}
+let INS_TERMS=(()=>{try{return JSON.parse(localStorage.getItem('ins_terms')||'null')}catch(e){return null}})();
+const normN=s=>String(s||'').toLowerCase().replace(/\b(insurance|general|health|tpa|co|company|ltd|limited|pvt|private|services?|india|and|&)\b/g,' ').replace(/[^a-z0-9]/g,'');
+function matchTerm(name){if(!INS_TERMS||!name) return null;const n=normN(name);if(n.length<3) return null;
+  for(const t of INS_TERMS.list){const keys=[t.name,...(t.aka||[])].map(normN).filter(k=>k.length>=3);if(keys.some(k=>k===n||k.includes(n)||n.includes(k))) return t;}return null;}
 // ----- Implant / stent ceiling prices (NPPA, excluding GST). Editable on the page. -----
 // Coronary stents w.e.f. 01.04.2026 (NPPA, WPI 0.64956%); knee implants: NPPA S.O. 2668(E) 16.08.2017 values + 10% allowed, extended to 15.01.2027.
 const IMPLANT_CEIL=[
@@ -708,6 +727,22 @@ function runAudit(RATES,before,after,opt){
       if(amt>0.5) findings.push({id:++fid,line:inc[0],sev:'Review',rule:'Inside agreed package',msg:`Agreed package ₹${(+opt.insPkg).toLocaleString('en-IN')} covers ${opt.insPkgDays||1} day(s) from ${s0} to ${e0}; ${inc.length} line(s) worth ₹${amt.toFixed(2)} billed separately in that window (room, visits, medicines, tests). Deduct unless the package list excludes them.`,deduct:Math.round(amt*100)/100,apply:false,group:inc});}
     // ambulance limit
     if(opt.insAmb>0){const am=A.filter(l=>!l.isReturn&&!l.isPharm&&/AMBULANCE/i.test(l.desc));const t=am.reduce((s,l)=>s+l.amount,0);if(t>opt.insAmb+0.5) add(am[0],'Disallow','Ambulance above limit',`Ambulance ₹${t.toFixed(2)}; policy limit ₹${opt.insAmb}`,t-opt.insAmb);}
+    // agreed insurer / TPA discount (terms loaded from the user's own file, kept in this browser)
+    const PSU_RE=/ORIENTAL INSURANCE|NEW INDIA ASSURANCE|UNITED INDIA|NATIONAL INSURANCE/i,psuName=[opt.insOrg,opt.insName].find(x=>PSU_RE.test(x||''));
+    if(psuName&&opt.insTerm){const P1={idx:-3,date:'',desc:'Agreed discount',code:'',qty:0,rate:0,amount:0,section:'Policy',sub:''};
+      opt.discChk={psu:true,name:psuName,tpa:opt.insTPA||opt.insTerm.name,given:+(hd.discount||0)};
+      findings.push({id:++fid,line:P1,sev:'Review',rule:'PSU insurer — check PPN / GIPSA terms',msg:`Insurer is ${psuName}${opt.insTPA?' via '+opt.insTPA:''}. The ${opt.insTerm.name} discount letter (${opt.insTerm.pct}%) is for private insurance on the ${opt.insTerm.tariff||'KIMS'} tariff; PSU claims follow the PSU / GIPSA PPN tariff and terms, so that discount is not applied here. Check the bill against the PSU tariff and the approval letter`,deduct:0,apply:false});
+      opt.insTerm=null;}
+    if(opt.insTerm){const t=opt.insTerm,P1={idx:-3,date:'',desc:'Agreed discount — '+t.name,code:'',qty:0,rate:0,amount:0,section:'Policy',sub:''};
+      const C=discSplit(A),given=+(hd.discount||0);let exp=0;const ex=t.excl||[];
+      const base=Object.entries(C).filter(([k])=>k!=='total'&&!ex.includes(k)).reduce((s,[,v])=>s+v,0);exp=base*(+t.pct||0)/100+(t.lab>0?C.lab*t.lab/100:0);
+      const split=Object.entries(DISC_CAT).map(([k,lab])=>C[k]?`${lab} ₹${C[k].toLocaleString('en-IN',{maximumFractionDigits:2})}${ex.includes(k)?' (excluded)':''}`:'').filter(Boolean).join(', ');
+      const terms=`${t.pct}%${ex.length?' excl. '+ex.map(k=>DISC_CAT[k].toLowerCase()).join(', '):' on total bill'}${t.lab>0?` + ${t.lab}% on lab`:''}`;
+      const diff=Math.round((exp-given)*100)/100,tol=Math.max(1,exp*0.005);
+      opt.discChk={name:t.name,terms,base,exp,given,diff,split,epd:t.epd,epdDays:t.epdDays,src:t.src};
+      if(pDOA&&((t.from&&pDOA<t.from)||(t.till&&pDOA>t.till))) findings.push({id:++fid,line:P1,sev:'Review',rule:'Discount terms not valid on admission date',msg:`${t.name} terms are valid ${t.from||'?'} to ${t.till||'?'}; admitted ${pDOA}. Check which tariff and discount applied to this claim`,deduct:0,apply:false});
+      if(Math.abs(diff)>tol) findings.push({id:++fid,line:P1,sev:'Review',rule:diff>0?'Agreed discount not fully given':'Discount above agreed terms',msg:`${t.name}: agreed ${terms} → discountable ₹${base.toLocaleString('en-IN',{maximumFractionDigits:2})}, expected discount ₹${exp.toLocaleString('en-IN',{maximumFractionDigits:2})}; bill shows ₹${given.toLocaleString('en-IN',{maximumFractionDigits:2})} — ${diff>0?'short by ₹'+diff.toLocaleString('en-IN')+' (insurer / TPA may deduct it)':'₹'+(-diff).toLocaleString('en-IN')+' more than agreed (revenue loss)'}. Split: ${split}`,deduct:0,apply:false});
+    }
     // cataract per-eye limit → claim sub-limit (applied after deductions, like the disease sub-limit)
     opt.insSubAuto=0;
     if(opt.insCat>0&&/CATARACT|PHACO|\bSICS\b/i.test(txt)){const cl=A.filter(l=>l.isProc&&/CATARACT|PHACO|\bSICS\b|\bIOL\b/i.test(l.desc));const eyes=Math.max(1,Math.min(2,cl.reduce((s,l)=>s+Math.max(1,l.qty),0)||1));opt.insSubAuto=opt.insCat*eyes;
@@ -1541,6 +1576,25 @@ for(const k of ['mou','before','after']){
 }
 $('f').onchange=e=>{if(e.target.files[0]) load(target,e.target.files[0]);};
 $('fpk').onchange=e=>{if(e.target.files[0]) cashListLoad(e.target.files[0]);};
+// ---- agreed discount terms file (Excel / CSV / JSON) — stays in this browser, never in the site code ----
+const TERM_COL={insurertpa:'name',insurer:'name',tpa:'name',name:'name',alsoknownas:'aka',aliases:'aka',discount:'pct',discountpct:'pct',excludes:'excl',excluding:'excl',labdiscount:'lab',labdiscountpct:'lab',epd:'epd',epdpct:'epd',epddays:'epdDays',validfrom:'from',validtill:'till',validto:'till',tariff:'tariff',source:'src'};
+function termDate(v){if(!v) return '';if(v instanceof Date&&!isNaN(v)) return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');const t=String(v).trim();let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m) return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');m=t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return normDate(t)||'';}
+function termRow(r){const o={};for(const [h,v] of Object.entries(r)){const k=TERM_COL[String(h).toLowerCase().replace(/[^a-z]/g,'')];if(k) o[k]=v;}
+  if(!o.name||o.pct===''||o.pct==null) return null;const lst=x=>Array.isArray(x)?x:String(x||'').split(/[,;\/]+/).map(s=>s.trim()).filter(Boolean);
+  const ex=lst(o.excl).map(s=>s.toLowerCase()).map(s=>/pharm|drug|medic/.test(s)?'pharmacy':/consum/.test(s)?'consumables':/implant/.test(s)?'implants':/pack/.test(s)?'packages':/lab|invest/.test(s)?'lab':/blood/.test(s)?'blood':'').filter(Boolean);
+  return {name:String(o.name).trim(),aka:lst(o.aka),pct:+String(o.pct).replace('%','')||0,excl:[...new Set(ex)],lab:+String(o.lab||'').replace('%','')||0,epd:+String(o.epd||'').replace('%','')||0,epdDays:String(o.epdDays||''),from:termDate(o.from),till:termDate(o.till),tariff:String(o.tariff||''),src:String(o.src||'')};}
+function termsUI(){const st=$('i-terms-st');if(!st) return;$('i-names').innerHTML=INS_TERMS?INS_TERMS.list.map(t=>`<option value="${esc(t.name)}">`).join(''):'';
+  if(!INS_TERMS){st.textContent='not loaded';return;}const bh=S.after&&S.after.head||{};const t=matchTerm($('i-name').value)||(!$('i-name').value.trim()?matchTerm(bh.tpa)||matchTerm(bh.org):null);
+  st.innerHTML=`${INS_TERMS.list.length} payers · ${esc(INS_TERMS.file)}`+(($('i-name').value.trim()||t)?(t?` · <b style="color:#2e7d32">${$('i-name').value.trim()?'':'from bill: '}${esc(t.name)}: ${t.pct}%${t.excl.length?' excl. '+t.excl.join(', '):' on total'}${t.lab?' + '+t.lab+'% lab':''}</b>`:' · <b style="color:#c62828">no terms for this name</b>'):'')+' · <a href="#" id="i-terms-x">remove</a>';
+  const x=$('i-terms-x');if(x) x.onclick=e=>{e.preventDefault();INS_TERMS=null;try{localStorage.removeItem('ins_terms')}catch(_){}termsUI();if(S.res&&MODE==='ins') run();};}
+$('i-terms').onclick=()=>{$('fterms').value='';$('fterms').click();};
+$('fterms').onchange=async e=>{const f=e.target.files[0];if(!f) return;try{let rows;
+  if(/\.json$/i.test(f.name)){const j=JSON.parse(await f.text());rows=Array.isArray(j)?j:(j.list||j.terms||[]);}
+  else{const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});}
+  const list=rows.map(r=>r.pct!=null&&r.name?r:termRow(r)).filter(Boolean);if(!list.length) throw new Error('no rows with Insurer / TPA and Discount % found');
+  INS_TERMS={file:f.name,list};try{localStorage.setItem('ins_terms',JSON.stringify(INS_TERMS))}catch(_){}termsUI();if(S.res&&MODE==='ins') run();
+ }catch(err){$('i-terms-st').textContent='Could not read the file: '+(err.message||err);}};
+$('i-name').addEventListener('input',termsUI);termsUI();
 async function load(k,file){
   const st=$('s-'+k);st.textContent='Reading '+file.name+' …';
   try{
@@ -1606,8 +1660,9 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m)
 setMode(MODE);
 $('run').onclick=()=>{S.procOrder={};S.procCode={};run();};
 
-function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insPStart:$('i-pstart').value,insPEnd:$('i-pend').value,insWait:$('i-wait').value===''?24:+$('i-wait').value,insCat:v('i-cat'),insAmb:v('i-amb'),insAcc:$('i-acc').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,implantGST:IMPL.gst,implantCeil:IMPL.c,drugCeil:DRUGS,drugGST:IMPL.drugGST,corpDES:IMPL.corpDES!=null&&IMPL.corpDES!==''?IMPL.corpDES:23450,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
+function opts(){const v=id=>+$(id).value||0;return {mode:MODE,insName:$('i-name').value.trim(),insTerm:MODE==='ins'?(matchTerm($('i-name').value)||(!$('i-name').value.trim()&&S.after&&S.after.head?(matchTerm(S.after.head.tpa)||matchTerm(S.after.head.org)):null)):null,insOrg:S.after&&S.after.head?S.after.head.org||'':'',insTPA:S.after&&S.after.head?S.after.head.tpa||'':'',insSI:v('i-si'),insBal:v('i-bal'),insRoom:v('i-room'),insRoomPct:v('i-roompct'),insICU:v('i-icu'),insICUPct:v('i-icupct'),insCopay:v('i-copay'),insDed:v('i-ded'),insSub:v('i-sub'),insApproved:v('i-appr'),insPkg:v('i-pkg'),insPkgDays:v('i-pkgd')||1,insProp:$('i-prop').checked,insPStart:$('i-pstart').value,insPEnd:$('i-pend').value,insWait:$('i-wait').value===''?24:+$('i-wait').value,insCat:v('i-cat'),insAmb:v('i-amb'),insAcc:$('i-acc').checked,insAddon:$('i-addon').checked,scheme:$('o-scheme').value,tier:$('o-tier').value,col:+$('o-col').value,ward:$('o-ward').value,maxPerDay:+$('o-max').value||0,insWardVisits:1,implantGST:IMPL.gst,implantCeil:IMPL.c,drugCeil:DRUGS,drugGST:IMPL.drugGST,corpDES:IMPL.corpDES!=null&&IMPL.corpDES!==''?IMPL.corpDES:23450,strictPackage:$('o-strict').checked,procOrder:S.procOrder,procCode:S.procCode,customNonPay:CUSTOM};}
 function run(){
+  try{termsUI()}catch(e){}
   if(MODE==='cash'){const clone=b=>b?{head:b.head,items:b.items.map(l=>Object.assign({},l))}:null;S.res={cashOnly:true,before:clone(S.before),after:clone(S.after),o:{mode:'cash'},findings:[]};if(!['cash','raw'].includes(curTab)) curTab='cash';$('results').style.display='block';render();return;}
   if(curTab==='cash'&&S.res&&S.res.cashOnly) curTab='sum';
   // fresh copies so per-run annotations reset
@@ -1677,8 +1732,8 @@ function pSum(){
   const R=S.res,T=R.T;const by={};
   for(const f of R.findings){if(f.add) continue;const k=f.rule;by[k]=by[k]||{n:0,amt:0,sev:f.sev};if(f.sev==='Disallow')by[k].sev='Disallow';by[k].n++;if(f.apply)by[k].amt+=(T.eff[f.id]||0);}
   const rows=Object.entries(by).sort((a,b)=>b[1].amt-a[1].amt);
-  if(R.o.mode==='ins'){const I=R.IT,o=R.o;
-    $('p-sum').innerHTML=`<div class="note">Insurance audit${o.insName?' — <b>'+esc(o.insName)+'</b>':''}. IRDAI Master Circular on Health Insurance (29.05.2024): List I not payable, Lists II–IV subsumed. Room rent limit ${o.insRoom?'₹'+o.insRoom+'/day':o.insRoomPct?o.insRoomPct+'% of SI':'not set'}, ICU limit ${o.insICU?'₹'+o.insICU+'/day':o.insICUPct?o.insICUPct+'% of SI':'not set'}. Proportionate deduction ${o.insProp?'applied to associated charges only (not ICU, medicines, consumables, implants, diagnostics)':'off'}.</div>
+  if(R.o.mode==='ins'){const I=R.IT,o=R.o;const dc=o.discChk;
+    $('p-sum').innerHTML=(dc&&dc.psu?`<div class="note" style="border-left-color:#e08a00"><b>PSU insurer — ${esc(dc.name)}</b>${dc.tpa?' via '+esc(dc.tpa):''}: private-insurance discount terms are not applied. Check against the PSU / GIPSA PPN tariff and the approval letter.${dc.given?` Concession in the bill ₹${dc.given.toLocaleString('en-IN',{maximumFractionDigits:2})}.`:''}</div>`:'')+(dc&&!dc.psu?`<div class="note" style="border-left-color:${Math.abs(dc.diff)>Math.max(1,dc.exp*0.005)?'#c62828':'#2e7d32'}"><b>Agreed discount — ${esc(dc.name)}</b>: ${esc(dc.terms)}. Discountable ₹${dc.base.toLocaleString('en-IN',{maximumFractionDigits:2})} → expected discount <b>₹${dc.exp.toLocaleString('en-IN',{maximumFractionDigits:2})}</b>; discount in bill <b>₹${dc.given.toLocaleString('en-IN',{maximumFractionDigits:2})}</b> — ${Math.abs(dc.diff)<=Math.max(1,dc.exp*0.005)?'matches ✓':dc.diff>0?'short by ₹'+dc.diff.toLocaleString('en-IN'):'₹'+(-dc.diff).toLocaleString('en-IN')+' above agreed'}.${dc.epd?` EPD ${dc.epd}% if paid within ${esc(dc.epdDays||'')} — not in this check.`:''}<br><span class="muted">Split: ${esc(dc.split)}</span></div>`:'')+`<div class="note">Insurance audit${o.insName?' — <b>'+esc(o.insName)+'</b>':''}. IRDAI Master Circular on Health Insurance (29.05.2024): List I not payable, Lists II–IV subsumed. Room rent limit ${o.insRoom?'₹'+o.insRoom+'/day':o.insRoomPct?o.insRoomPct+'% of SI':'not set'}, ICU limit ${o.insICU?'₹'+o.insICU+'/day':o.insICUPct?o.insICUPct+'% of SI':'not set'}. Proportionate deduction ${o.insProp?'applied to associated charges only (not ICU, medicines, consumables, implants, diagnostics)':'off'}.</div>
     <table><tr><th>Rule</th><th class="n">Findings</th><th class="n">Deduction applied</th></tr>
     ${rows.map(([k,v])=>`<tr><td>${pill(v.sev)} ${esc(k)}</td><td class="n">${v.n}</td><td class="n">${inr(v.amt)}</td></tr>`).join('')}
     <tr><td><b>Bill to insurer</b></td><td></td><td class="n">${inr(T.billTotal)}</td></tr>
