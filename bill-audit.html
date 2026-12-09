@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796826000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796861000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -387,7 +387,7 @@ function discSplit(A){const C={total:0};Object.keys(DISC_CAT).forEach(k=>C[k]=0)
 let INS_TERMS=(()=>{try{return JSON.parse(localStorage.getItem('ins_terms')||'null')}catch(e){return null}})();
 const normN=s=>String(s||'').toLowerCase().replace(/\b(insurance|general|health|tpa|co|company|ltd|limited|pvt|private|services?|india|and|&)\b/g,' ').replace(/[^a-z0-9]/g,'');
 function matchTerm(name){if(!INS_TERMS||!name) return null;const n=normN(name);if(n.length<3) return null;
-  for(const t of INS_TERMS.list){const keys=[t.name,...(t.aka||[])].map(normN).filter(k=>k.length>=3);if(keys.some(k=>k===n||k.includes(n)||n.includes(k))) return t;}return null;}
+  for(const t of INS_TERMS.list){if(t.pct==null) continue;const keys=[t.name,...(t.aka||[])].map(normN).filter(k=>k.length>=3);if(keys.some(k=>k===n||k.includes(n)||n.includes(k))) return t;}return null;}
 // ----- Implant / stent ceiling prices (NPPA, excluding GST). Editable on the page. -----
 // Coronary stents w.e.f. 01.04.2026 (NPPA, WPI 0.64956%); knee implants: NPPA S.O. 2668(E) 16.08.2017 values + 10% allowed, extended to 15.01.2027.
 const IMPLANT_CEIL=[
@@ -1577,13 +1577,13 @@ for(const k of ['mou','before','after']){
 $('f').onchange=e=>{if(e.target.files[0]) load(target,e.target.files[0]);};
 $('fpk').onchange=e=>{if(e.target.files[0]) cashListLoad(e.target.files[0]);};
 // ---- agreed discount terms file (Excel / CSV / JSON) — stays in this browser, never in the site code ----
-const TERM_COL={insurertpa:'name',insurer:'name',tpa:'name',name:'name',alsoknownas:'aka',aliases:'aka',discount:'pct',discountpct:'pct',excludes:'excl',excluding:'excl',labdiscount:'lab',labdiscountpct:'lab',epd:'epd',epdpct:'epd',epddays:'epdDays',validfrom:'from',validtill:'till',validto:'till',tariff:'tariff',source:'src'};
+const TERM_COL={insurertpa:'name',insurer:'name',tpa:'name',name:'name',alsoknownas:'aka',aliases:'aka',discount:'pct',discountpct:'pct',excludes:'excl',excluding:'excl',labdiscount:'lab',labdiscountpct:'lab',epd:'epd',epdpct:'epd',epddays:'epdDays',validfrom:'from',validtill:'till',validto:'till',tariff:'tariff',source:'src',status:'st',type:'kind'};
 function termDate(v){if(!v) return '';if(v instanceof Date&&!isNaN(v)) return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');const t=String(v).trim();let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m) return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');m=t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return normDate(t)||'';}
 function termRow(r){const o={};for(const [h,v] of Object.entries(r)){const k=TERM_COL[String(h).toLowerCase().replace(/[^a-z]/g,'')];if(k) o[k]=v;}
-  if(!o.name||o.pct===''||o.pct==null) return null;const lst=x=>Array.isArray(x)?x:String(x||'').split(/[,;\/]+/).map(s=>s.trim()).filter(Boolean);
+  if(!o.name) return null;const noPct=o.pct===''||o.pct==null;const lst=x=>Array.isArray(x)?x:String(x||'').split(/[,;\/]+/).map(s=>s.trim()).filter(Boolean);
   const ex=lst(o.excl).map(s=>s.toLowerCase()).map(s=>/pharm|drug|medic/.test(s)?'pharmacy':/consum/.test(s)?'consumables':/implant/.test(s)?'implants':/pack/.test(s)?'packages':/lab|invest/.test(s)?'lab':/blood/.test(s)?'blood':'').filter(Boolean);
-  return {name:String(o.name).trim(),aka:lst(o.aka),pct:+String(o.pct).replace('%','')||0,excl:[...new Set(ex)],lab:+String(o.lab||'').replace('%','')||0,epd:+String(o.epd||'').replace('%','')||0,epdDays:String(o.epdDays||''),from:termDate(o.from),till:termDate(o.till),tariff:String(o.tariff||''),src:String(o.src||'')};}
-function termsUI(){const st=$('i-terms-st');if(!st) return;let md='';try{md=MODE}catch(e){}if(md==='ins'){const bx=$('s-mou');if(INS_TERMS){bx.textContent=`${INS_TERMS.file}: discount terms for ${INS_TERMS.list.length} insurers / TPAs`+(S.tariff?' · '+S.tariffMsg:'');$('d-mou').classList.add('ok');}else if(!S.tariff){bx.textContent=LABELS.ins.smou;$('d-mou').classList.remove('ok');}}$('i-names').innerHTML=INS_TERMS?INS_TERMS.list.map(t=>`<option value="${esc(t.name)}">`).join(''):'';
+  return {name:String(o.name).trim(),aka:lst(o.aka),st:String(o.st||''),kind:String(o.kind||''),pct:noPct?null:(+String(o.pct).replace('%','')||0),excl:[...new Set(ex)],lab:+String(o.lab||'').replace('%','')||0,epd:+String(o.epd||'').replace('%','')||0,epdDays:String(o.epdDays||''),from:termDate(o.from),till:termDate(o.till),tariff:String(o.tariff||''),src:String(o.src||'')};}
+function termsUI(){const st=$('i-terms-st');if(!st) return;let md='';try{md=MODE}catch(e){}if(md==='ins'){const bx=$('s-mou');if(INS_TERMS){bx.textContent=`${INS_TERMS.file}: ${INS_TERMS.list.length} insurers / TPAs, discount terms for ${INS_TERMS.list.filter(t=>t.pct!=null).length}`+(S.tariff?' · '+S.tariffMsg:'');$('d-mou').classList.add('ok');}else if(!S.tariff){bx.textContent=LABELS.ins.smou;$('d-mou').classList.remove('ok');}}$('i-names').innerHTML=INS_TERMS?INS_TERMS.list.filter(t=>t.pct!=null).map(t=>`<option value="${esc(t.name)}">`).join(''):'';
   if(!INS_TERMS){st.textContent='not loaded';return;}const bh=S.after&&S.after.head||{};const t=matchTerm($('i-name').value)||(!$('i-name').value.trim()?matchTerm(bh.tpa)||matchTerm(bh.org):null);
   st.innerHTML=`${INS_TERMS.list.length} payers · ${esc(INS_TERMS.file)}`+(($('i-name').value.trim()||t)?(t?` · <b style="color:#2e7d32">${$('i-name').value.trim()?'':'from bill: '}${esc(t.name)}: ${t.pct}%${t.excl.length?' excl. '+t.excl.join(', '):' on total'}${t.lab?' + '+t.lab+'% lab':''}</b>`:' · <b style="color:#c62828">no terms for this name</b>'):'')+' · <a href="#" id="i-terms-x">remove</a>';
   const x=$('i-terms-x');if(x) x.onclick=e=>{e.preventDefault();INS_TERMS=null;try{localStorage.removeItem('ins_terms')}catch(_){}termsUI();if(S.res&&MODE==='ins') run();};}
@@ -1592,7 +1592,7 @@ $('fterms').onchange=e=>{const f=e.target.files[0];if(f) termsLoad(f);};
 async function termsLoad(f){if(/\.pdf$/i.test(f.name)) return load('mou',f);try{let rows;
   if(/\.json$/i.test(f.name)){const j=JSON.parse(await f.text());rows=Array.isArray(j)?j:(j.list||j.terms||[]);}
   else{const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});}
-  const list=rows.map(r=>r.pct!=null&&r.name?r:termRow(r)).filter(Boolean);if(!list.length) throw new Error('no rows with Insurer / TPA and Discount % found');
+  const list=rows.map(r=>r.name&&Array.isArray(r.excl)?r:termRow(r)).filter(Boolean);if(!list.some(t=>t.pct!=null)) throw new Error('no rows with Insurer / TPA and Discount % found');
   INS_TERMS={file:f.name,list};try{localStorage.setItem('ins_terms',JSON.stringify(INS_TERMS))}catch(_){}termsUI();if(S.res&&MODE==='ins') run();
  }catch(err){const m='Could not read '+f.name+': '+(err.message||err);$('i-terms-st').textContent=m;if(MODE==='ins'){$('s-mou').textContent=m;$('d-mou').classList.remove('ok');}}}
 $('i-name').addEventListener('input',termsUI);termsUI();

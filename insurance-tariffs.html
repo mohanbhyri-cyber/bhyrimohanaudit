@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head>
-<script>window.__BUILD="1796826000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796861000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bmohanaudit — Insurance tariffs &amp; discounts</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <style>
@@ -46,7 +46,7 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 <section class="figs" id="figs"></section>
 <div class="bar">
   <label class="l">Search<input type="search" id="q" placeholder="Insurer, TPA, tariff…"></label>
-  <label class="l">Show<select id="fs"><option value="">All</option><option value="ok">Valid</option><option value="soon">Expiring in 6 months</option><option value="exp">Expired</option><option value="nd">No dates recorded</option></select></label>
+  <label class="l">Show<select id="fs"><option value="">All</option><option value="ok">Valid</option><option value="soon">Expiring in 6 months</option><option value="exp">Expired</option><option value="nd">No dates recorded</option><option value="nomou">Tariff in use, no MOU</option><option value="ne">Not empanelled</option><option value="psu">PSU (GIPSA)</option></select></label>
   <span class="muted" id="cnt"></span>
 </div>
 <div class="tw"><table id="reg"><thead><tr><th>Insurer / TPA</th><th>Status</th><th>Discount</th><th>Valid from – till</th><th>Tariff</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table>
@@ -80,16 +80,16 @@ const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:
 let TERMS=(()=>{try{return JSON.parse(store.get("ins_terms")||"null")}catch{return null}})();
 
 // same reader as the bill audit, so one file serves both pages
-const COL={insurertpa:"name",insurer:"name",tpa:"name",name:"name",alsoknownas:"aka",aliases:"aka",discount:"pct",discountpct:"pct",excludes:"excl",excluding:"excl",labdiscount:"lab",labdiscountpct:"lab",epd:"epd",epdpct:"epd",epddays:"epdDays",validfrom:"from",validtill:"till",validto:"till",tariff:"tariff",source:"src"};
+const COL={insurertpa:"name",insurer:"name",tpa:"name",name:"name",alsoknownas:"aka",aliases:"aka",discount:"pct",discountpct:"pct",excludes:"excl",excluding:"excl",labdiscount:"lab",labdiscountpct:"lab",epd:"epd",epdpct:"epd",epddays:"epdDays",validfrom:"from",validtill:"till",validto:"till",tariff:"tariff",source:"src",status:"st",type:"kind"};
 function dt(v){if(!v)return"";if(v instanceof Date&&!isNaN(v))return ymd(v);const t=String(v).trim();let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
   m=t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);if(m)return m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");
   m=t.match(/^(\d{1,2})[\/\-. ]([A-Za-z]{3})[A-Za-z]*[\/\-. ,]+(\d{4})$/);if(m&&MON[m[2].toLowerCase()])return m[3]+"-"+String(MON[m[2].toLowerCase()]).padStart(2,"0")+"-"+m[1].padStart(2,"0");return""}
 function row(r){const o={};for(const[h,v]of Object.entries(r)){const k=COL[String(h).toLowerCase().replace(/[^a-z]/g,"")];if(k)o[k]=v}
-  if(!o.name||o.pct===""||o.pct==null)return null;const lst=x=>Array.isArray(x)?x:String(x||"").split(/[,;\/]+/).map(s=>s.trim()).filter(Boolean);
+  if(!o.name)return null;const noPct=o.pct===""||o.pct==null;const lst=x=>Array.isArray(x)?x:String(x||"").split(/[,;\/]+/).map(s=>s.trim()).filter(Boolean);
   const ex=lst(o.excl).map(s=>s.toLowerCase()).map(s=>/pharm|drug|medic/.test(s)?"pharmacy":/consum/.test(s)?"consumables":/implant/.test(s)?"implants":/pack/.test(s)?"packages":/lab|invest/.test(s)?"lab":/blood/.test(s)?"blood":"").filter(Boolean);
-  return{name:String(o.name).trim(),aka:lst(o.aka),pct:+String(o.pct).replace("%","")||0,excl:[...new Set(ex)],lab:+String(o.lab||"").replace("%","")||0,epd:+String(o.epd||"").replace("%","")||0,epdDays:String(o.epdDays||""),from:dt(o.from),till:dt(o.till),tariff:String(o.tariff||""),src:String(o.src||"")}}
-const status=t=>!t.till?["nd","No dates recorded","na"]:t.till<today?["exp","Expired","exp"]:t.till<=soon?["soon","Expiring soon","soon"]:["ok","Valid","ok"];
-const terms=t=>`${t.pct}%${t.excl.length?"":" on total bill"}`;
+  return{name:String(o.name).trim(),aka:lst(o.aka),st:String(o.st||""),kind:String(o.kind||""),pct:noPct?null:(+String(o.pct).replace("%","")||0),excl:[...new Set(ex)],lab:+String(o.lab||"").replace("%","")||0,epd:+String(o.epd||"").replace("%","")||0,epdDays:String(o.epdDays||""),from:dt(o.from),till:dt(o.till),tariff:String(o.tariff||""),src:String(o.src||"")}}
+const status=t=>{const st=(t.st||"").toLowerCase();if(/not empanel/.test(st))return["ne",t.st,"na"];if(/psu/.test(st))return["psu",t.st,"na"];if(t.till&&t.till<today||/expired/.test(st))return["exp","MOU expired","exp"];if(/no mou/.test(st))return["nomou","Tariff in use · no MOU","soon"];if(/awaited/.test(st))return["ok","Valid · MOU awaited","soon"];if(!t.till)return["nd",t.st||"No dates recorded","na"];if(t.till<=soon)return["soon","Expiring soon","soon"];return["ok","Valid","ok"]};
+const terms=t=>t.pct==null?"No discount on file":`${t.pct}%${t.excl.length?"":" on total bill"}`;
 const exTxt=t=>(t.excl.length?"Excl. "+t.excl.map(k=>CATS[k].toLowerCase()).join(", "):"")+(t.lab?` · ${t.lab}% on lab`:"");
 
 function render(){
@@ -97,14 +97,14 @@ function render(){
   $("empty").hidden=L.length>0;$("clrBtn").hidden=!TERMS;
   $("src").textContent=TERMS?`From ${TERMS.file} · ${L.length} payers · kept in this browser only`:"Agreed discount, tariff and MOU validity for each insurer and TPA";
   const c=k=>L.filter(t=>status(t)[0]===k).length;
-  $("figs").innerHTML=L.length?[["Payers with terms",L.length,""],["Valid",c("ok"),""],["Expiring in 6 months",c("soon"),"a"],["Expired",c("exp"),"r"],["No dates recorded",c("nd"),"a"]].map(([l,v,k])=>`<div class="fg ${k}"><b>${v}</b><span>${l}</span></div>`).join(""):"";
+  $("figs").innerHTML=L.length?[["Insurers & TPAs",L.length,""],["Empanelled",c("ok")+c("soon")+c("nd"),""],["MOU expired",c("exp"),"r"],["Tariff in use, no MOU",c("nomou"),"a"],["Not empanelled",c("ne"),""]].map(([l,v,k])=>`<div class="fg ${k}"><b>${v}</b><span>${l}</span></div>`).join(""):"";
   const q=$("q").value.trim().toLowerCase(),fs=$("fs").value;
   const list=L.filter(t=>(!fs||status(t)[0]===fs)&&(!q||[t.name,...t.aka,t.tariff,t.src].join(" ").toLowerCase().includes(q)))
-    .sort((a,b)=>({exp:0,soon:1,ok:2,nd:3}[status(a)[0]]-{exp:0,soon:1,ok:2,nd:3}[status(b)[0]])||a.name.localeCompare(b.name));
+    .sort((a,b)=>({ok:0,soon:1,nd:2,exp:3,nomou:4,psu:5,ne:6}[status(a)[0]]-{ok:0,soon:1,nd:2,exp:3,nomou:4,psu:5,ne:6}[status(b)[0]])||a.name.localeCompare(b.name));
   $("rows").innerHTML=list.map(t=>{const s=status(t);return`<tr>
-    <td data-l="Payer"><span class="nm">${esc(t.name)}</span>${t.aka.length?`<span class="ex">${esc(t.aka.join(", "))}</span>`:""}</td>
+    <td data-l="Payer"><span class="nm">${esc(t.name)}</span>${t.kind?`<span class="ex">${esc(t.kind)}</span>`:""}${t.aka.length?`<span class="ex">${esc(t.aka.join(", "))}</span>`:""}</td>
     <td data-l="Status"><span class="pill ${s[2]}">${s[1]}</span></td>
-    <td data-l="Discount" class="d"><b>${esc(terms(t))}</b><span class="ex">${esc(exTxt(t))}</span>${t.epd?`<span class="epd">EPD ${t.epd}%${t.epdDays?" within "+esc(t.epdDays):""}</span>`:""}</td>
+    <td data-l="Discount" class="d">${t.pct==null?`<span class="ex">${esc(terms(t))}</span>`:`<b>${esc(terms(t))}</b>`}<span class="ex">${esc(exTxt(t))}</span>${t.epd?`<span class="epd">EPD ${t.epd}%${t.epdDays?" within "+esc(t.epdDays):""}</span>`:""}</td>
     <td data-l="Validity" class="dt">${t.from||t.till?esc(fmt(t.from))+" – "+esc(fmt(t.till)):'<span class="ex">not recorded</span>'}</td>
     <td data-l="Tariff">${esc(t.tariff)}</td><td data-l="Source" class="src">${esc(t.src)}</td></tr>`}).join("");
   $("cnt").textContent=L.length?`${list.length} of ${L.length} shown`:"";
@@ -112,7 +112,7 @@ function render(){
 }
 function calc(){
   const L=TERMS?TERMS.list:[],v=k=>Math.max(0,+$("c_"+k).value||0),T=v("total");
-  const r=L.map(t=>{const base=Math.max(0,T-t.excl.reduce((s,k)=>s+v(k),0));return{t,base,d:base*t.pct/100+(t.lab?v("lab")*t.lab/100:0)}}).sort((a,b)=>b.d-a.d);
+  const r=L.filter(t=>t.pct!=null&&status(t)[0]!=="ne").map(t=>{const base=Math.max(0,T-t.excl.reduce((s,k)=>s+v(k),0));return{t,base,d:base*t.pct/100+(t.lab?v("lab")*t.lab/100:0)}}).sort((a,b)=>b.d-a.d);
   $("cres").innerHTML=r.length?r.map(x=>`<tr${status(x.t)[0]==="exp"?' style="opacity:.55"':""}><td>${esc(x.t.name)}${status(x.t)[0]==="exp"?' <span class="ex">expired</span>':""}</td><td class="n">${inr(x.base)}</td><td class="n">${inr(x.d)} <span class="ex">${esc(terms(x.t))}</span></td></tr>`).join(""):'<tr><td colspan="3" class="muted">Load the terms file to see the discounts.</td></tr>';
 }
 ["q","fs"].forEach(id=>$(id).addEventListener("input",render));
@@ -122,8 +122,8 @@ $("clrBtn").onclick=()=>{store.set("ins_terms",null);TERMS=null;render()};
 $("ft").onchange=async e=>{const f=e.target.files[0];if(!f)return;$("err").hidden=true;
   try{let rows;if(/\.json$/i.test(f.name)){const j=JSON.parse(await f.text());rows=Array.isArray(j)?j:(j.list||[])}
     else{if(!window.XLSX)throw new Error("the Excel reader didn't load. Check the internet connection and try again.");const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""})}
-    const list=rows.map(r=>r.pct!=null&&r.name&&Array.isArray(r.excl)?r:row(r)).filter(Boolean);
-    if(!list.length)throw new Error("no rows with Insurer / TPA and Discount % were found.");
+    const list=rows.map(r=>r.name&&Array.isArray(r.excl)?r:row(r)).filter(Boolean);
+    if(!list.length)throw new Error("no rows with an Insurer / TPA name were found.");
     TERMS={file:f.name,list};store.set("ins_terms",JSON.stringify(TERMS));render();
   }catch(err){$("err").hidden=false;$("err").textContent="Couldn't read the file: "+(err.message||err)}};
 window.addEventListener("storage",e=>{if(e.key==="ins_terms"){try{TERMS=JSON.parse(e.newValue||"null")}catch{TERMS=null}render()}});
