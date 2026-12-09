@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en"><head>
+<script>window.__BUILD="1796822000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bmohanaudit — Audit findings tracker</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f3f6f8;color:#17222d}
+header{background:#0f5c8c;color:#fff;padding:20px 24px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+header a{color:#cfe6f5;font-size:13px;text-decoration:none}h1{margin:4px 0 0;font-size:23px}
+.hs{font-size:13px;opacity:.9}
+main{max-width:1250px;margin:0 auto;padding:16px 20px 40px}
+button,input,select,textarea{font:inherit;color:inherit}
+.btn{background:#0f5c8c;color:#fff;border:0;padding:9px 16px;border-radius:8px;font-weight:600;cursor:pointer;min-height:40px}
+.btn.w{background:#fff;color:#0f5c8c;border:1px solid #0f5c8c}
+.btn.hd{background:#fff;color:#0f5c8c}
+.btn.red{background:#c62828}
+.btn:disabled{opacity:.5;cursor:default}
+.box{background:#fff;border:1px solid #dde3e9;border-left:4px solid #0f5c8c;border-radius:10px;padding:12px 14px;margin:0 0 12px}
+.box.warn{border-left-color:#e08a00}
+.box.err{border-left-color:#c62828}
+.figs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.fg{background:#fff;border:1px solid #dde3e9;border-radius:12px;padding:12px 14px}
+.fg b{display:block;font-size:26px;line-height:1.1;color:#0f5c8c;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fg span{font-size:12.5px;color:#5d6a77}
+.fg.hot b{color:#c62828}
+@media(max-width:860px){.figs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:440px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:#fff;border:1px solid #dde3e9;border-radius:12px;padding:12px 14px}
+label.l{display:flex;flex-direction:column;font-size:12px;color:#5d6a77;gap:3px}
+.bar input,.bar select{padding:7px 8px;border:1px solid #c9d2da;border-radius:7px;background:#fff;min-height:38px;font-size:15px}
+#q{width:280px;max-width:100%}
+.chk{display:flex;gap:6px;align-items:center;min-height:38px}
+.muted{color:#5d6a77;font-size:12.5px}
+.tw{overflow-x:auto;margin-top:12px;background:#fff;border:1px solid #dde3e9;border-radius:12px}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #e6ebef;padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#eef3f7;font-size:12.5px;white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:#f5f9fc}
+tr.od td:first-child{box-shadow:inset 4px 0 0 #c62828}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.id{font-weight:700;white-space:nowrap;color:#0f5c8c}
+.meta{display:block;color:#5d6a77;font-size:12px;margin-top:2px}
+.pill{display:inline-block;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:600;white-space:nowrap;background:#eef3f7}
+.r-High{background:#fde4e4;color:#b71c1c}.r-Medium{background:#fff1dc;color:#9a5a00}.r-Low{background:#e6f4ea;color:#1e6b34}
+.s-Open{background:#fde4e4;color:#b71c1c}.s-InProgress{background:#e3f0fa;color:#0f5c8c}.s-Closed{background:#e6f4ea;color:#1e6b34}.s-Reopened{background:#efe6fa;color:#5b2a91}
+.late{color:#c62828;font-weight:600;white-space:nowrap}
+.empty{padding:30px;text-align:center;color:#5d6a77}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;margin-top:12px}
+.card{background:#fff;border:1px solid #dde3e9;border-radius:12px;padding:14px 16px}
+h2{font-size:16px;margin:0 0 10px;color:#0f5c8c}
+.hb{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 0;font-size:13px}
+.tr{height:12px;background:#eef3f7;border-radius:6px;overflow:hidden}.fl{height:100%;background:#0f5c8c}.fl.r{background:#c62828}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}.hb{grid-template-columns:minmax(0,8em) minmax(0,1fr) auto}}
+.ov{position:fixed;inset:0;background:rgb(10 30 45/.5);display:flex;justify-content:flex-end;z-index:9}.ov[hidden]{display:none}
+.panel{background:#fff;width:min(580px,100%);height:100%;overflow-y:auto;padding:20px 22px 30px}
+.panel h2{display:flex;justify-content:space-between;align-items:center;font-size:19px}
+.x{border:0;background:none;font-size:26px;cursor:pointer;min-width:40px;min-height:40px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 12px}.full{grid-column:1/-1}
+.grid input,.grid select,.grid textarea,.setup input{display:block;width:100%;margin-top:3px;padding:8px 9px;border:1px solid #c9d2da;border-radius:7px;font-size:15px;background:#fff}
+.grid textarea{min-height:68px;resize:vertical}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.acts .sp{flex:1}
+#msg{color:#c62828;min-height:1.3em;margin-top:8px}
+.setup ol{padding-left:20px;margin:6px 0}.setup li{margin:4px 0}
+code{background:#eef3f7;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+@media(max-width:480px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.stack thead{display:none}.stack tr{display:grid;padding:8px 10px}.stack td{border:0;padding:2px 0 2px 7em;display:flow-root;text-align:left}.stack td::before{content:attr(data-l);float:left;width:6.5em;margin-left:-7em;color:#5d6a77;font-size:12px}.stack td:empty{display:none}}
+</style></head>
+<body>
+<header><div><a href="index.html">← Bmohanaudit</a><h1>Audit findings tracker</h1><div class="hs" id="mode">Loading…</div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn hd" id="setupBtn" type="button">Connect Google Sheet</button><button class="btn hd" id="addBtn" type="button">+ Add finding</button></div></header>
+<main>
+<div class="box warn" id="localNote" hidden>Findings are being saved <b>on this computer only</b>. To share one register with your team, <a href="#" id="setupLink">connect your Google Sheet</a>.</div>
+<div class="box err" id="errNote" hidden></div>
+<section class="figs" id="figs"></section>
+<div class="bar">
+  <label class="l">Search<input type="search" id="q" placeholder="Finding, owner, department…"></label>
+  <label class="l">Audit area<select id="fArea"></select></label>
+  <label class="l">Status<select id="fStatus"></select></label>
+  <label class="l">Risk<select id="fRisk"></select></label>
+  <label class="chk"><input type="checkbox" id="fOd"> Overdue only</label>
+  <button class="btn w" id="xlBtn" type="button">Export Excel</button>
+  <button class="btn w" id="refBtn" type="button">Refresh</button>
+  <span class="muted" id="cnt"></span>
+</div>
+<div class="tw"><table class="stack"><thead><tr><th>ID</th><th>Finding</th><th>Risk</th><th>Status</th><th>Owner</th><th>Target</th><th class="n">Impact</th><th class="n">Pending</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="empty" id="empty" hidden>No findings yet. <button class="btn w" id="exBtn" type="button">Load 5 example findings</button></div>
+<div class="empty" id="nomatch" hidden>No findings match these filters.</div></div>
+<div class="two">
+  <div class="card"><h2>Pending recovery by audit area</h2><div id="byArea"></div></div>
+  <div class="card"><h2>Findings by status</h2><div id="bySt"></div></div>
+</div>
+<p class="muted" style="margin-top:14px">Findings are stored in your own Google Sheet (or this browser, until connected). Nothing is sent anywhere else.</p>
+</main>
+
+<div class="ov" id="ov" hidden><form class="panel" id="form" novalidate>
+  <h2><span id="fTitle">New finding</span><button class="x" type="button" id="closeBtn" aria-label="Close">×</button></h2>
+  <div class="grid">
+    <label class="l">Finding ID<input id="e_code"></label>
+    <label class="l">Date identified<input type="date" id="e_date"></label>
+    <label class="l">Audit area<select id="e_area"></select></label>
+    <label class="l">Department / unit<input id="e_dept"></label>
+    <label class="l full">Finding (observation)<textarea id="e_finding"></textarea></label>
+    <label class="l">Risk<select id="e_risk"></select></label>
+    <label class="l">Status<select id="e_status"></select></label>
+    <label class="l">Financial impact (₹)<input type="number" min="0" step="1" id="e_impact"></label>
+    <label class="l">Recovered (₹)<input type="number" min="0" step="1" id="e_recovered"></label>
+    <label class="l">Owner<input id="e_owner"></label>
+    <label class="l">Target date<input type="date" id="e_target"></label>
+    <label class="l">Closure date<input type="date" id="e_closed"></label>
+    <label class="l full">Root cause<textarea id="e_cause"></textarea></label>
+    <label class="l full">Recommendation<textarea id="e_recommendation"></textarea></label>
+    <label class="l full">Management response<textarea id="e_response"></textarea></label>
+  </div>
+  <div id="msg"></div>
+  <div class="acts"><button class="btn" type="submit" id="saveBtn">Save finding</button><button class="btn w" type="button" id="cancelBtn">Cancel</button><span class="sp"></span><button class="btn w" type="button" id="delBtn" hidden>Delete</button></div>
+</form></div>
+
+<div class="ov" id="sov" hidden><div class="panel setup">
+  <h2><span>Connect Google Sheet</span><button class="x" type="button" id="sClose" aria-label="Close">×</button></h2>
+  <p>One-time setup (about 5 minutes) so the whole team shares one register, stored in your Google Drive:</p>
+  <ol>
+    <li>Create a new Google Sheet, e.g. <b>Audit Findings Register</b>.</li>
+    <li>In it, open <b>Extensions → Apps Script</b>, delete what is there and paste the code from <a href="https://github.com/mohanbhyri-cyber/bhyrimohanaudit/blob/main/apps-script/Code.gs" target="_blank" rel="noopener">apps-script/Code.gs</a>. Save.</li>
+    <li>Optional: <b>Project Settings → Script properties</b> → add <code>TEAM_KEY</code> with a secret word only your team knows.</li>
+    <li><b>Deploy → New deployment → Web app</b>. Execute as: <b>Me</b>. Who has access: <b>Anyone</b>. Click Deploy and allow access.</li>
+    <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) and paste it below.</li>
+  </ol>
+  <label class="l">Web app URL<input id="sUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+  <label class="l" style="margin-top:8px">Team key (only if you set TEAM_KEY)<input id="sKey" type="password" autocomplete="off"></label>
+  <div id="sMsg" style="min-height:1.3em;margin-top:8px"></div>
+  <div class="acts"><button class="btn" id="sSave" type="button">Connect</button><button class="btn w" id="sOff" type="button">Disconnect</button></div>
+  <p class="muted">The URL and key are remembered in this browser. Set them once on each computer. Findings already saved on this computer are copied to the Sheet when you connect.</p>
+</div></div>
+
+<script>
+{
+// Paste the Apps Script web app URL here to connect every computer automatically (optional):
+const SHEET_URL = "";
+
+const AREAS=["Case Sheet vs Bill","CGHS / TPA Claims","IP Billing","OPD Billing","Pharmacy & Stores","Vendor Payments","Outsourced Manpower","Statutory / Compliance"];
+const RISKS=["High","Medium","Low"],STATUSES=["Open","In Progress","Closed","Reopened"];
+const FIELDS=["code","date","area","dept","finding","risk","status","impact","recovered","owner","target","closed","cause","recommendation","response"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const inr=n=>"₹"+Math.round(+n||0).toLocaleString("en-IN");
+const inrS=n=>n>=1e7?"₹"+(n/1e7).toFixed(2)+" Cr":n>=1e5?"₹"+(n/1e5).toFixed(1)+" L":inr(n);
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const fmtD=s=>{if(!s)return"";const p=String(s).split("-");if(p.length<3)return s;return p[2]+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+p[1]-1]+" "+p[0]};
+const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}};
+const opts=(a,first)=>(first?`<option value="">${first}</option>`:"")+a.map(x=>`<option>${esc(x)}</option>`).join("");
+$("fArea").innerHTML=opts(AREAS,"All areas");$("fRisk").innerHTML=opts(RISKS,"All risks");
+$("fStatus").innerHTML='<option value="">All</option><option value="active">Not closed</option>'+opts(STATUSES);
+$("e_area").innerHTML=opts(AREAS);$("e_risk").innerHTML=opts(RISKS);$("e_status").innerHTML=opts(STATUSES);
+
+let url=store.get("bm_find_url")||SHEET_URL, key=store.get("bm_find_key")||"";
+let items=[],editing=null,loaded=false,busy=false;
+const pend=f=>Math.max(0,(+f.impact||0)-(+f.recovered||0));
+const isOd=f=>f.status!=="Closed"&&f.target&&String(f.target)<today();
+const showErr=t=>{$("errNote").hidden=!t;$("errNote").textContent=t||""};
+
+// ---- storage: Google Sheet (Apps Script) or this browser ----
+const local={load:()=>{try{return JSON.parse(store.get("bm_findings")||"[]")}catch{return[]}},put:a=>store.set("bm_findings",JSON.stringify(a))};
+async function api(body){
+  if(!url){
+    let a=local.load();
+    if(body.action==="save"){const r={...body.row};if(!r.id)r.id="f"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);r.updatedAt=new Date().toISOString();r.createdAt=r.createdAt||r.updatedAt;const i=a.findIndex(x=>x.id===r.id);i>=0?a[i]=r:a.push(r)}
+    if(body.action==="delete")a=a.filter(x=>x.id!==body.id);
+    local.put(a);return a;
+  }
+  const res=body.action==="list"
+    ?await fetch(url+(url.includes("?")?"&":"?")+"key="+encodeURIComponent(key)+"&t="+Date.now())
+    :await fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...body,key})});
+  const j=await res.json();
+  if(!j.ok)throw new Error(j.error==="key"?"The team key is wrong or missing. Open Connect Google Sheet and enter it.":(j.error||"Sheet error"));
+  return j.rows;
+}
+async function refresh(){
+  try{items=await api({action:"list"});loaded=true;showErr("")}
+  catch(e){showErr("Couldn't load from the Google Sheet: "+(e.message||e)+" Check the web app URL and that it is deployed with access 'Anyone'.")}
+  $("mode").textContent=url?"Shared register · Google Sheet · "+items.length+" findings":"Saved on this computer only · "+items.length+" findings";
+  $("localNote").hidden=!!url;$("setupBtn").textContent=url?"Sheet connected ✓":"Connect Google Sheet";
+  render();
+}
+
+function filtered(){
+  const q=$("q").value.trim().toLowerCase(),a=$("fArea").value,s=$("fStatus").value,r=$("fRisk").value,od=$("fOd").checked;
+  return items.filter(f=>(!a||f.area===a)&&(!r||f.risk===r)&&(!s||(s==="active"?f.status!=="Closed":f.status===s))&&(!od||isOd(f))&&
+    (!q||[f.code,f.finding,f.owner,f.dept,f.area,f.cause].join(" ").toLowerCase().includes(q)))
+   .sort((x,y)=>(isOd(y)-isOd(x))||((x.status==="Closed")-(y.status==="Closed"))||String(y.code).localeCompare(String(x.code),undefined,{numeric:true}));
+}
+function render(){
+  const open=items.filter(f=>f.status!=="Closed"),od=items.filter(isOd).length;
+  $("figs").innerHTML=[["Open findings",open.length],["Overdue",od,od>0],["High risk open",open.filter(f=>f.risk==="High").length],
+    ["Pending recovery",inrS(items.reduce((s,f)=>s+pend(f),0))],["Recovered",inrS(items.reduce((s,f)=>s+(+f.recovered||0),0))],["Total logged",items.length]]
+    .map(([l,v,h])=>`<div class="fg${h?" hot":""}"><b>${esc(v)}</b><span>${l}</span></div>`).join("");
+  const list=filtered();
+  $("rows").innerHTML=list.map(f=>{const o=isOd(f);return`<tr class="${o?"od":""}" data-id="${esc(f.id)}" tabindex="0">
+    <td class="id" data-l="ID">${esc(f.code)}</td>
+    <td data-l="Finding">${esc(f.finding)}<span class="meta">${esc(f.area)}${f.dept?" · "+esc(f.dept):""}</span></td>
+    <td data-l="Risk"><span class="pill r-${esc(f.risk)}">${esc(f.risk)}</span></td>
+    <td data-l="Status"><span class="pill s-${esc(String(f.status).replace(/ /g,""))}">${esc(f.status)}</span></td>
+    <td data-l="Owner">${esc(f.owner)}</td>
+    <td data-l="Target" class="${o?"late":""}">${f.target?esc(fmtD(f.target))+(o?" · overdue":""):""}</td>
+    <td data-l="Impact" class="n">${+f.impact?inr(f.impact):""}</td>
+    <td data-l="Pending" class="n">${+f.impact?inr(pend(f)):""}</td></tr>`}).join("");
+  $("empty").hidden=!loaded||items.length>0;$("nomatch").hidden=!items.length||list.length>0;
+  $("cnt").textContent=items.length?`${list.length} of ${items.length} shown`:"";
+  const byA=AREAS.map(a=>{const g=items.filter(f=>f.area===a);return{a,n:g.length,p:g.reduce((s,f)=>s+pend(f),0)}}).filter(x=>x.n).sort((x,y)=>y.p-x.p);
+  const mx=Math.max(1,...byA.map(x=>x.p));
+  $("byArea").innerHTML=byA.length?byA.map(x=>`<div class="hb"><span>${esc(x.a)} <span class="muted">(${x.n})</span></span><div class="tr"><div class="fl r" style="width:${(x.p/mx*100).toFixed(1)}%"></div></div><span class="n">${inr(x.p)}</span></div>`).join(""):'<p class="muted">Nothing logged yet.</p>';
+  const cs=STATUSES.map(s=>[s,items.filter(f=>f.status===s).length]),ms=Math.max(1,...cs.map(c=>c[1]));
+  $("bySt").innerHTML=cs.map(([s,n])=>`<div class="hb"><span>${s}</span><div class="tr"><div class="fl" style="width:${(n/ms*100).toFixed(1)}%"></div></div><span class="n">${n}</span></div>`).join("");
+}
+["q","fArea","fStatus","fRisk","fOd"].forEach(id=>$(id).addEventListener("input",render));
+
+// ---- add / edit ----
+const nextCode=()=>"AF-"+String(Math.max(0,...items.map(f=>+(String(f.code).match(/(\d+)$/)||[0,0])[1]))+1).padStart(3,"0");
+function openForm(f){
+  editing=f||null;$("msg").textContent="";$("fTitle").textContent=f?"Edit "+f.code:"New finding";
+  $("delBtn").hidden=!f;$("delBtn").textContent="Delete";
+  const v=f||{code:nextCode(),date:today(),area:AREAS[0],risk:"Medium",status:"Open"};
+  FIELDS.forEach(k=>$("e_"+k).value=v[k]??"");$("ov").hidden=false;$("e_finding").focus();
+}
+const closeForm=()=>{$("ov").hidden=true;editing=null};
+$("addBtn").onclick=()=>openForm();$("closeBtn").onclick=closeForm;$("cancelBtn").onclick=closeForm;
+$("ov").addEventListener("click",e=>{if(e.target===$("ov"))closeForm()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeForm();$("sov").hidden=true}});
+const pick=e=>{const tr=e.target.closest("tr[data-id]");if(tr)openForm(items.find(f=>String(f.id)===tr.dataset.id))};
+$("rows").addEventListener("click",pick);$("rows").addEventListener("keydown",e=>{if(e.key==="Enter")pick(e)});
+$("e_status").addEventListener("change",()=>{if($("e_status").value==="Closed"&&!$("e_closed").value)$("e_closed").value=today()});
+$("form").addEventListener("submit",async e=>{
+  e.preventDefault();if(busy)return;
+  const d={};FIELDS.forEach(k=>d[k]=String($("e_"+k).value).trim());d.impact=+d.impact||0;d.recovered=+d.recovered||0;
+  if(!d.code||!d.date||!d.finding){$("msg").textContent="Finding ID, date and the finding are required.";return}
+  if(d.impact&&d.recovered>d.impact){$("msg").textContent="Recovered can't be more than the impact.";return}
+  if(items.some(f=>f.code===d.code&&(!editing||f.id!==editing.id))){$("msg").textContent="That finding ID is already used.";return}
+  if(editing){d.id=editing.id;d.createdAt=editing.createdAt}
+  busy=true;$("saveBtn").disabled=true;$("saveBtn").textContent="Saving…";
+  try{items=await api({action:"save",row:d});closeForm();render();refreshMode()}
+  catch(err){$("msg").textContent="Couldn't save: "+(err.message||err)}
+  finally{busy=false;$("saveBtn").disabled=false;$("saveBtn").textContent="Save finding"}
+});
+$("delBtn").onclick=async()=>{
+  if($("delBtn").textContent==="Delete"){$("delBtn").textContent="Confirm delete";return}
+  try{items=await api({action:"delete",id:editing.id});closeForm();render();refreshMode()}catch(err){$("msg").textContent="Couldn't delete: "+(err.message||err)}
+};
+const refreshMode=()=>$("mode").textContent=(url?"Shared register · Google Sheet · ":"Saved on this computer only · ")+items.length+" findings";
+
+// ---- examples ----
+$("exBtn").onclick=async()=>{
+  const ex=[["AF-001","2026-11-05","Case Sheet vs Bill","Cardiology","Stent and guidewire recorded in cath lab notes not billed in 3 of 40 IP bills sampled","High","In Progress",186000,120000,"Billing Manager","2026-12-15","","Cath lab consumable slip entered manually after discharge","Close consumable slip before discharge; daily auditor check on implant cases","Agreed; supplementary bills raised for 2 cases"],
+  ["AF-002","2026-11-10","CGHS / TPA Claims","IP Billing","Deductions on 12 CGHS claims due to missing investigation reports and enhancement approvals","High","Open",240000,0,"TPA Desk In-charge","2026-12-01","","No pre-submission docket checklist","Mandatory docket checklist sign-off before upload",""],
+  ["AF-003","2026-11-14","Outsourced Manpower","Housekeeping","Vendor billed 62 heads vs 57 per biometric attendance for October","Medium","Closed",78000,78000,"HR / Admin","2026-11-30","2026-11-28","Bill certified without attendance reconciliation","Certify vendor bills only against biometric report","Amount deducted from November bill"],
+  ["AF-004","2026-11-20","Vendor Payments","Accounts","Duplicate invoice paid to a pharmacy supplier (same invoice no., two GRNs)","Medium","Open",42500,0,"Accounts Manager","2026-12-20","","No duplicate-invoice check in payment workflow","Recover from next payment; add invoice-no. duplicate check in Tally",""],
+  ["AF-005","2026-11-25","Pharmacy & Stores","Main Pharmacy","Near-expiry stock not flagged for return to vendor","Low","In Progress",65000,0,"Pharmacy In-charge","2026-12-31","","No monthly near-expiry report","Monthly 90-day expiry report; return to vendor before cut-off",""]];
+  $("exBtn").disabled=true;
+  try{for(const r of ex){const o={};FIELDS.forEach((k,i)=>o[k]=r[i]);items=await api({action:"save",row:o})}render();refreshMode()}
+  catch(err){showErr("Couldn't add examples: "+(err.message||err))}finally{$("exBtn").disabled=false}
+};
+
+// ---- export ----
+$("xlBtn").onclick=()=>{
+  const H=["Finding ID","Date","Audit area","Department","Finding","Risk","Impact (₹)","Recovered (₹)","Pending (₹)","Status","Owner","Target date","Closure date","Overdue","Root cause","Recommendation","Management response"];
+  const q=v=>{v=String(v??"");return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const csv="﻿"+[H,...filtered().map(f=>[f.code,f.date,f.area,f.dept,f.finding,f.risk,+f.impact||0,+f.recovered||0,pend(f),f.status,f.owner,f.target,f.closed,isOd(f)?"Yes":"No",f.cause,f.recommendation,f.response])].map(r=>r.map(q).join(",")).join("\r\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="audit-findings-"+today()+".csv";document.body.appendChild(a);a.click();a.remove();
+};
+$("refBtn").onclick=refresh;
+
+// ---- connect ----
+const openSetup=e=>{if(e)e.preventDefault();$("sUrl").value=url;$("sKey").value=key;$("sMsg").textContent="";$("sov").hidden=false};
+$("setupBtn").onclick=openSetup;$("setupLink").onclick=openSetup;$("sClose").onclick=()=>$("sov").hidden=true;
+$("sSave").onclick=async()=>{
+  const u=$("sUrl").value.trim(),k=$("sKey").value.trim();
+  if(!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(u)){$("sMsg").textContent="Paste the web app URL that starts with https://script.google.com/";return}
+  $("sMsg").textContent="Checking…";$("sSave").disabled=true;
+  const prevU=url,prevK=key,pending=local.load();url=u;key=k;
+  try{
+    let rows=await api({action:"list"});
+    const have=new Set(rows.map(r=>String(r.code)));
+    for(const r of pending.filter(r=>!have.has(String(r.code)))){const c={...r};delete c.id;rows=await api({action:"save",row:c})}
+    store.set("bm_find_url",u);store.set("bm_find_key",k||null);
+    if(pending.length)local.put([]);
+    $("sov").hidden=true;await refresh();
+  }catch(err){url=prevU;key=prevK;$("sMsg").textContent="Couldn't connect: "+(err.message||err)}
+  finally{$("sSave").disabled=false}
+};
+$("sOff").onclick=()=>{store.set("bm_find_url",null);store.set("bm_find_key",null);url=SHEET_URL;key="";$("sov").hidden=true;refresh()};
+
+refresh();
+setInterval(()=>{if(url&&!busy&&$("ov").hidden&&document.visibilityState==="visible")refresh()},60000);
+}
+</script>
+</body></html>
