@@ -85,7 +85,9 @@ window.BUILTIN_INS_TERMS={
 "KIMS MA24 tariff (Andhra Pradesh)",
 "insurance-docs/kims-ma24-tariff-andhra-pradesh.pdf"
 ]
-]
+],
+"tariffKey": "ma24",
+"tariffName": "KIMS MA24 tariff"
 },
 {
 "name": "Generali Central",
@@ -118,7 +120,9 @@ window.BUILTIN_INS_TERMS={
 "KIMS MA24 tariff (Andhra Pradesh)",
 "insurance-docs/kims-ma24-tariff-andhra-pradesh.pdf"
 ]
-]
+],
+"tariffKey": "ma24",
+"tariffName": "KIMS MA24 tariff"
 },
 {
 "name": "Medi Assist",
@@ -155,7 +159,9 @@ window.BUILTIN_INS_TERMS={
 "Old QNRI / KIMSUI24 tariff",
 "insurance-docs/kimsui24-tariff.pdf"
 ]
-]
+],
+"tariffKey": "ma24",
+"tariffName": "KIMS MA24 tariff"
 },
 {
 "name": "MD India",
@@ -187,7 +193,9 @@ window.BUILTIN_INS_TERMS={
 "KIMS MA24 tariff (Andhra Pradesh)",
 "insurance-docs/kims-ma24-tariff-andhra-pradesh.pdf"
 ]
-]
+],
+"tariffKey": "ma24",
+"tariffName": "KIMS MA24 tariff"
 },
 {
 "name": "Heritage Health",
@@ -215,7 +223,9 @@ window.BUILTIN_INS_TERMS={
 "KIMS MA24 tariff (Andhra Pradesh)",
 "insurance-docs/kims-ma24-tariff-andhra-pradesh.pdf"
 ]
-]
+],
+"tariffKey": "ma24",
+"tariffName": "KIMS MA24 tariff"
 },
 {
 "name": "SBI General Insurance",
@@ -252,7 +262,9 @@ window.BUILTIN_INS_TERMS={
 "KIMS MA24 tariff (Andhra Pradesh)",
 "insurance-docs/kims-ma24-tariff-andhra-pradesh.pdf"
 ]
-]
+],
+"tariffKey": "ma24",
+"tariffName": "KIMS MA24 tariff"
 },
 {
 "name": "Ericson Insurance TPA",
@@ -281,7 +293,9 @@ window.BUILTIN_INS_TERMS={
 "KIMSUI24 tariff",
 "insurance-docs/kimsui24-tariff.pdf"
 ]
-]
+],
+"tariffKey": "ui24",
+"tariffName": "KIMSUI24 tariff"
 },
 {
 "name": "Volo Health TPA",
@@ -310,7 +324,9 @@ window.BUILTIN_INS_TERMS={
 "KIMSUI24 tariff",
 "insurance-docs/kimsui24-tariff.pdf"
 ]
-]
+],
+"tariffKey": "ui24",
+"tariffName": "KIMSUI24 tariff"
 },
 {
 "name": "Galaxy Health Insurance",
@@ -346,7 +362,9 @@ window.BUILTIN_INS_TERMS={
 "KIMSUI24 tariff",
 "insurance-docs/kimsui24-tariff.pdf"
 ]
-]
+],
+"tariffKey": "ui24",
+"tariffName": "KIMSUI24 tariff"
 },
 {
 "name": "Bajaj Allianz",
