@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>window.__BUILD="1796864000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
+<script>window.__BUILD="1796865000";fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{if(j.v&&j.v!==window.__BUILD&&!sessionStorage.getItem("upd"+j.v)){sessionStorage.setItem("upd"+j.v,1);const u=new URL(location.href);u.searchParams.set("v",j.v);location.replace(u);}}).catch(()=>{});</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bmohanaudit — CGHS Corporate Bill Audit</title>
@@ -10,7 +10,9 @@
 try{const p=await import('./pdfjs/pdf.min.js');p.GlobalWorkerOptions.workerSrc=new URL('./pdfjs/pdf.worker.min.js',location.href).href;window.pdfjsLib=p;window.__pdfOk(p);}catch(e){window.__pdfNo(e);}
 </script>
 <script src="insurance-terms.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="insurance-tariffs/ma24.js"></script>
+<script src="insurance-tariffs/ui24.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
 <style>
 :root{--bg:#f4f6f8;--card:#fff;--ink:#1c2733;--mut:#5f6b78;--line:#dfe4ea;--pri:#0f5c8c;--pri2:#e6f0f7;--red:#b3261e;--red2:#fbeaea;--amb:#8a5a00;--amb2:#fff4dc;--grn:#1e6b3a;--grn2:#e6f4ea}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
@@ -278,13 +280,16 @@ function parseBill(lines){
   head.discountText=g(/([^\n]*DISCOUNT[^\n]*)/i);
   head.net=num(g(/(?:Organization Due Amt|Due Amount|Net Amount|Net Payable)\s*:?\s*([\d,]+\.\d\d)/i));
   if(!head.discount){const cm=all.match(/(?:Concession Amount|\(-\))\s*([\d,]+\.\d\d)/);if(cm) head.discount=num(cm[1]);}
+  // bills with no day headings (summary approximate bill): put every line on the admission date
+  if(!lines.some(r=>DATE_RE.test(r.replace(/\s+/g,' ').trim()))&&head.doa){const dm=head.doa.match(/(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/);if(dm){const mo=(Object.entries(MONTHS).find(([k])=>k.startsWith(dm[2].toLowerCase()))||[])[1];const y=dm[3].length===2?'20'+dm[3]:dm[3];if(mo) date=`${y}-${String(mo).padStart(2,'0')}-${dm[1].padStart(2,'0')}`;}}
   lines.forEach((raw,idx)=>{
-    const L=raw.replace(/\s+/g,' ').trim(); if(!L) return;
+    // drop a trailing GST column (… qty * rate amount gst)
+    const L=raw.replace(/\s+/g,' ').trim().replace(/(\*\s?-?[\d,]+\.\d{2}\s-?[\d,]+\.\d{2})\s[\d,]+\.\d{2}$/,'$1'); if(!L) return;
     let m=L.match(DATE_RE);
     if(m){const mo=MONTHS[m[3].toLowerCase()]; if(mo){date=`${m[4]}-${String(mo).padStart(2,'0')}-${m[2].padStart(2,'0')}`;section='';sub='';return;}}
     if(!L.includes('*')&&SECTION_RE.test(L)){const t=L.match(SECTION_RE)[1];
       // KIMS prints "Pharmacy Charges" (no amount) as a sub-head under Service Charges for drug administration (PHA0…): keep the section
-      if(/^Pharmacy Charges$/i.test(L)&&/Service/i.test(section)){sub=t;return;}
+      if(/^Pharmacy Charges( -?[\d,]+\.\d\d)?$/i.test(L)&&/Service/i.test(section)&&(/^Pharmacy Charges$/i.test(L)||/^\s*(\S+\s+)?PHA0/i.test(lines[idx+1]||''))){sub=t;return;}
       section=t;sub='';return;}
     m=L.match(ITEM_RE);
     if(m&&date){
@@ -386,8 +391,7 @@ function discCat(l){
   return 'other';}
 function discSplit(A){const C={total:0};Object.keys(DISC_CAT).forEach(k=>C[k]=0);for(const l of A){const k=discCat(l);C[k]+=l.amount;C.total+=l.amount;}Object.keys(C).forEach(k=>C[k]=Math.round(C[k]*100)/100);return C;}
 const BUILTIN_TERMS=window.BUILTIN_INS_TERMS||null;
-const AUTO_TARIFF={};
-['ma24','ui24'].forEach(k=>{fetch('insurance-tariffs/'+k+'.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.items) AUTO_TARIFF[k]=j;}).catch(()=>{});});
+const AUTO_TARIFF=window.AUTO_TARIFF_DATA||{};
 let INS_TERMS=(()=>{try{return JSON.parse(localStorage.getItem('ins_terms')||'null')}catch(e){return null}})()||BUILTIN_TERMS;
 const normN=s=>String(s||'').toLowerCase().replace(/\b(insurance|general|health|tpa|co|company|ltd|limited|pvt|private|services?|india|and|&)\b/g,' ').replace(/[^a-z0-9]/g,'');
 function matchTerm(name,any){if(!INS_TERMS||!name) return null;const n=normN(name);if(n.length<3) return null;
@@ -525,6 +529,7 @@ function irdaMatch(desc,custom){
 // ----- matching before <-> after -----
 function keyMatch(a,b){
   if(!!a.isPharm!==!!b.isPharm) return false;
+  if(!!a.isConsult!==!!b.isConsult) return false;
   if(a.code&&b.code&&a.code===b.code) return true;
   const x=norm(a.desc),y=norm(b.desc);if(x===y&&x.length>=3) return true;if(x.length<4||y.length<4) return false;
   const n=Math.min(x.length,y.length,14);
